@@ -223,11 +223,19 @@ class DashboardTest < ApplicationSystemTestCase
     visit bus_map_path
 
     assert_no_selector ".is-booting", wait: 30
+    assert_selector ".map-transport-mode__chip--active", text: "公車", wait: 10
     assert_selector "#layer-search", wait: 10
+    assert_selector "#stop-search", visible: :all
 
-    fill_in "layer-search", with: "基隆轉運站"
+    search = find("#layer-search")
+    search.fill_in with: "基隆轉運站"
+    # Stimulus listens for input; some drivers only set the value property.
+    page.execute_script(<<~JS)
+      const input = document.getElementById("layer-search")
+      input?.dispatchEvent(new Event("input", { bubbles: true }))
+    JS
 
-    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 10
+    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 15
     find(".stop-search__item", text: "基隆轉運站", match: :first).click
 
     assert_selector ".map-station-board-panel", text: "基隆轉運站", wait: 5

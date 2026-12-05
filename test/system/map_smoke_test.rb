@@ -21,6 +21,8 @@ class MapSmokeTest < ApplicationSystemTestCase
     assert_equal "/bus", URI.parse(current_url).path
     assert_selector ".map-transport-mode__chip--active", text: "公車"
     find(".bus-fold__trigger", text: "基隆市").click
+    # Hundreds bands sit under the 一般公車 section fold.
+    find(".bus-fold__trigger", text: "一般公車").click
     find(".bus-fold__trigger", text: "100-199").click
     assert_selector "[data-map-target~='busRouteBucket'][data-hydrated='true']", wait: 10
     find("#layer-keelung_101_xiangfeng", visible: :all).check
