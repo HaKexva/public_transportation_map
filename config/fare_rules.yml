@@ -1,0 +1,27 @@
+# Fare rules for the 票價查詢 page (/fare).
+#
+# Passenger types map to TDX FareClass names. Prices themselves come from the
+# TDX RouteFare snapshot (bus_route_timetables); nothing here invents a fare.
+# Transfer discounts are policy rules, not data: review `amount`,
+# `window_minutes` and the covered cities against the operators' current
+# announcements before relying on them.
+passenger_types:
+  - adult
+  - student
+  - child
+  - senior
+  - disabled
+
+transfer_discounts:
+  # 北北基 electronic-ticket transfer discount: bus ↔ metro and bus → bus
+  # within the window; the discount comes off the later (second) ride.
+  - id: north_taiwan_transfer
+    amount: 8
+    window_minutes: 60
+    requires_card: true
+    bus_city_ids: [Taipei, NewTaipei, Keelung]
+    metro_system_ids: [taipei_metro, new_taipei_metro]
+    pairs:
+      - [bus, metro]
+      - [metro, bus]
+      - [bus, bus]

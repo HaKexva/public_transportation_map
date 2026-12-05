@@ -1,0 +1,129 @@
+{
+  "type": "FeatureCollection",
+  "name": "飛機華信 松山－馬公",
+  "properties": {
+    "source": "華信 松山－馬公 國內線。班次取自 2026 年 12 月航班時刻表（12/01–12/31），實際以航空公司公告為準。",
+    "network": "飛機",
+    "ref": "AE TSA–MZG"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "route",
+        "ref": "AE TSA–MZG",
+        "name": "華信 松山－馬公",
+        "name_en": "Mandarin Songshan–Magong",
+        "color": "#7c3aed",
+        "track_source": "observed"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            121.5525,
+            25.0697
+          ],
+          [
+            121.5717,
+            25.0678
+          ],
+          [
+            121.6381,
+            25.0347
+          ],
+          [
+            121.6442,
+            25.0263
+          ],
+          [
+            121.6414,
+            25.0122
+          ],
+          [
+            121.6314,
+            25.005
+          ],
+          [
+            121.5998,
+            24.9995
+          ],
+          [
+            121.571,
+            24.9797
+          ],
+          [
+            120.982,
+            24.5638
+          ],
+          [
+            120.0634,
+            23.9047
+          ],
+          [
+            119.9557,
+            23.7576
+          ],
+          [
+            119.6318,
+            23.3628
+          ],
+          [
+            119.622,
+            23.3555
+          ],
+          [
+            119.606,
+            23.3567
+          ],
+          [
+            119.574,
+            23.416
+          ],
+          [
+            119.6283,
+            23.5687
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "TSA",
+        "airport_code": "TSA",
+        "name": "台北松山機場",
+        "name_en": "Taipei Songshan Airport",
+        "line": "華信 松山－馬公",
+        "color": "#7c3aed"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          121.5525,
+          25.0697
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "MZG",
+        "airport_code": "MZG",
+        "name": "澎湖馬公機場",
+        "name_en": "Penghu Magong Airport",
+        "line": "華信 松山－馬公",
+        "color": "#7c3aed"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          119.6283,
+          23.5687
+        ]
+      }
+    }
+  ]
+}

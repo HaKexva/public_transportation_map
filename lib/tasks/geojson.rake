@@ -212,8 +212,9 @@ namespace :geojson do
     result = Geojson::BusImporter.import!(city_id: city, series: series, prune_stale: series.blank?)
     detours = Geojson::BusTimedDetours.apply!
     shorts = Geojson::BusShortReturns.apply!
+    vias = Geojson::BusViaSplits.apply!
     skips = Geojson::BusTimedSkips.apply!
-    Geojson::RoutesManifestWriter.write! if (detours + shorts + skips).positive?
+    Geojson::RoutesManifestWriter.write! if (detours + shorts + vias + skips).positive?
     suffix = series.present? ? " (#{series}xx)" : ""
     puts "Imported #{result.routes.length} bus routes for #{city}#{suffix}"
     puts "Skipped (no shape): #{result.skipped.join(', ')}" if result.skipped.any?
@@ -258,6 +259,7 @@ namespace :geojson do
 
     Geojson::BusTimedDetours.apply!
     Geojson::BusShortReturns.apply!
+    Geojson::BusViaSplits.apply!
     Geojson::BusTimedSkips.apply!
     Geojson::RoutesManifestWriter.write!
     Geojson::BusStopIndexWriter.write!
@@ -270,6 +272,13 @@ namespace :geojson do
     updated = Geojson::BusShortReturns.apply!
     Geojson::RoutesManifestWriter.write! if updated.positive?
     puts "Wrote #{updated} short-return bus variants"
+  end
+
+  desc "Split timed via siblings (e.g. 小10 經草湳大榕樹、貓纜指南宮站)"
+  task bus_via_splits: :environment do
+    updated = Geojson::BusViaSplits.apply!
+    Geojson::RoutesManifestWriter.write! if updated.positive?
+    puts "Wrote #{updated} via-split bus variants"
   end
 
   desc "Audit bus coverage: TDX Route/Shape vs local GeoJSON (CITY=MiaoliCounty or omit for all; OUT=tmp/bus_coverage)"
@@ -562,9 +571,4 @@ namespace :geojson do
     puts "Trimmed/joined shapes in #{updated} bus GeoJSON files"
   end
 
-  desc "Build TRA level crossings from OSM railway=level_crossing nodes snapped to TRA geometry"
-  task level_crossings: :environment do
-    count = Geojson::LevelCrossingCatalog.refresh!
-    puts "Wrote #{count} level crossings"
-  end
 end

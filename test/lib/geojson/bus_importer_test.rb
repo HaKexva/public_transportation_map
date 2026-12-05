@@ -211,6 +211,293 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "616 (detour via Lee-Ming Institute of Technology)", importer.send(:display_name_en, "616", "繞駛黎明技術學院")
   end
 
+  test "splits 綠11經公訓正門 into 不經公訓正門 / 繞駛公訓正門" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE11022",
+      "RouteName" => { "Zh_tw" => "綠11" },
+      "SubRoutes" => [
+        sub.("綠11不經公訓正門", 0, "TPE11022"), sub.("綠11不經公訓正門", 1, "TPE11022"),
+        sub.("綠11經公訓正門", 0, "TPE158714"), sub.("綠11經公訓正門", 1, "TPE158714")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛公訓正門" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE11022], main["_import_sub_uids"]
+    assert_equal "不經公訓正門", main["_import_main_label"]
+    assert_equal %w[TPE158714], detour["_import_sub_uids"]
+    assert_equal "taipei_g11", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_g11_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "綠11（不經公訓正門）", importer.send(:display_name, "綠11", "不經公訓正門")
+    assert_equal "綠11（繞駛公訓正門）", importer.send(:display_name, "綠11", "繞駛公訓正門")
+    assert_equal "綠11 (skips Civil Service Training Institute Main Gate)", importer.send(:display_name_en, "綠11", "不經公訓正門")
+    assert_equal "綠11 (detour via Civil Service Training Institute Main Gate)", importer.send(:display_name_en, "綠11", "繞駛公訓正門")
+  end
+
+  test "splits 橘5延 into 本線 / 延駛環河公園" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "NWT16405",
+      "RouteName" => { "Zh_tw" => "橘5" },
+      "SubRoutes" => [
+        sub.("橘5", 0, "NWT157401"), sub.("橘5", 1, "NWT157401"),
+        sub.("橘5延", 0, "NWT162465"), sub.("橘5延", 1, "NWT162465")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "延駛環河公園" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[NWT157401], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[NWT162465], detour["_import_sub_uids"]
+    assert_equal "new_taipei_o5", Geojson::BusImporter.slug_for(main, city:)
+    assert_equal "new_taipei_o5_b65d494870", Geojson::BusImporter.slug_for(detour, city:)
+    assert_equal "橘5", importer.send(:display_name, "橘5", "本線")
+    assert_equal "橘5（延駛環河公園）", importer.send(:display_name, "橘5", "延駛環河公園")
+    assert_equal "橘5", importer.send(:display_name_en, "橘5", "本線")
+    assert_equal "橘5 (extended to Huanhe Park)", importer.send(:display_name_en, "橘5", "延駛環河公園")
+  end
+
+  test "splits 安坑1線直行安一路 into 本線 / 直行安一路" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "NWT19188",
+      "RouteName" => { "Zh_tw" => "安坑1線" },
+      "SubRoutes" => [
+        sub.("安坑1線", 0, "NWT161537"), sub.("安坑1線", 1, "NWT161537"),
+        sub.("安坑1線直行安一路", 0, "NWT162504"), sub.("安坑1線直行安一路", 1, "NWT162504")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "直行安一路" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[NWT161537], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[NWT162504], detour["_import_sub_uids"]
+    assert_equal "new_taipei_k1_e78285f134", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_k1_e78285f134_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "安坑1線", importer.send(:display_name, "安坑1線", "本線")
+    assert_equal "安坑1線（直行安一路）", importer.send(:display_name, "安坑1線", "直行安一路")
+    assert_equal "安坑1線", importer.send(:display_name_en, "安坑1線", "本線")
+    assert_equal "安坑1線 (An 1st Rd. (straight))", importer.send(:display_name_en, "安坑1線", "直行安一路")
+  end
+
+  test "splits 安坑5線去延／返延 into 本線 / 繞駛建安國小" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "NWT19190",
+      "RouteName" => { "Zh_tw" => "安坑5線" },
+      "SubRoutes" => [
+        sub.("安坑5線", 0, "NWT161539"), sub.("安坑5線", 1, "NWT161539"),
+        sub.("安坑5線去延", 0, "NWT162480"), sub.("安坑5線去延", 1, "NWT162480"),
+        sub.("安坑5線返延", 0, "NWT162481"), sub.("安坑5線返延", 1, "NWT162481")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛建安國小" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[NWT161539], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[NWT162480 NWT162481], detour["_import_sub_uids"]
+    assert_equal "new_taipei_k5_0881b045da", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_k5_0881b045da_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "安坑5線", importer.send(:display_name, "安坑5線", "本線")
+    assert_equal "安坑5線（繞駛建安國小）", importer.send(:display_name, "安坑5線", "繞駛建安國小")
+    assert_equal "安坑5線", importer.send(:display_name_en, "安坑5線", "本線")
+    assert_equal "安坑5線 (detour via Jian'an Elementary School)", importer.send(:display_name_en, "安坑5線", "繞駛建安國小")
+  end
+
+  test "splits 棕21經政大御花園 into 政大一發車 / 兆如安養中心發車" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE16568",
+      "RouteName" => { "Zh_tw" => "棕21" },
+      "SubRoutes" => [
+        sub.("棕21不經政大御花園", 0, "TPE159455"), sub.("棕21不經政大御花園", 1, "TPE159455"),
+        sub.("棕21經政大御花園", 0, "TPE157608"), sub.("棕21經政大御花園", 1, "TPE157608")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "兆如安養中心發車" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE159455], main["_import_sub_uids"]
+    assert_equal "政大一發車", main["_import_main_label"]
+    assert_equal %w[TPE157608], detour["_import_sub_uids"]
+    assert_equal "taipei_br21", Geojson::BusImporter.slug_for(main, city:)
+    assert_equal "taipei_br21_b924ccbb39", Geojson::BusImporter.slug_for(detour, city:)
+    assert_equal "棕21（政大一發車）", importer.send(:display_name, "棕21", "政大一發車")
+    assert_equal "棕21（兆如安養中心發車）", importer.send(:display_name, "棕21", "兆如安養中心發車")
+    assert_equal "棕21 (from National Chengchi U. 1)", importer.send(:display_name_en, "棕21", "政大一發車")
+    assert_equal "棕21 (from Zhaoru Nursing Center)", importer.send(:display_name_en, "棕21", "兆如安養中心發車")
+  end
+
+  test "splits 棕5經指南 into 本線 / 繞駛指南實小" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE10462",
+      "RouteName" => { "Zh_tw" => "棕5" },
+      "SubRoutes" => [
+        sub.("棕5", 0, "TPE10462"), sub.("棕5", 1, "TPE10462"),
+        sub.("棕5經指南", 0, "TPE159273"), sub.("棕5經指南", 1, "TPE159273")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛指南實小" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE10462], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[TPE159273], detour["_import_sub_uids"]
+    assert_equal "taipei_br5", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_br5_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "棕5", importer.send(:display_name, "棕5", "本線")
+    assert_equal "棕5（繞駛指南實小）", importer.send(:display_name, "棕5", "繞駛指南實小")
+    assert_equal "棕5", importer.send(:display_name_en, "棕5", "本線")
+    assert_equal "棕5 (detour via Zhinan Experimental Elementary School)", importer.send(:display_name_en, "棕5", "繞駛指南實小")
+  end
+
+  test "splits 小1區經康寧 into 本線 / 繞駛康寧大學" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE11062",
+      "RouteName" => { "Zh_tw" => "小1區" },
+      "SubRoutes" => [
+        sub.("小1區", 0, "TPE110620"), sub.("小1區", 1, "TPE110620"),
+        sub.("小1區經康寧", 0, "TPE110630"), sub.("小1區經康寧", 1, "TPE110630")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛康寧大學" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE110620], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[TPE110630], detour["_import_sub_uids"]
+    assert_equal "taipei_s1sh", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_s1sh_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "小1區", importer.send(:display_name, "小1區", "本線")
+    assert_equal "小1區（繞駛康寧大學）", importer.send(:display_name, "小1區", "繞駛康寧大學")
+    assert_equal "小1區", importer.send(:display_name_en, "小1區", "本線")
+    assert_equal "小1區 (detour via University of Kang Ning)", importer.send(:display_name_en, "小1區", "繞駛康寧大學")
+  end
+
+  test "splits 棕20預約公車 into 本線 / 繞駛美堤碼頭" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE16174",
+      "RouteName" => { "Zh_tw" => "棕20" },
+      "SubRoutes" => [
+        sub.("棕20", 0, "TPE155942"), sub.("棕20", 1, "TPE155942"),
+        sub.("棕20預約公車", 0, "TPE160468"), sub.("棕20預約公車", 1, "TPE160468")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛美堤碼頭" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE155942], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[TPE160468], detour["_import_sub_uids"]
+    assert_equal "taipei_br20", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_br20_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "棕20", importer.send(:display_name, "棕20", "本線")
+    assert_equal "棕20（繞駛美堤碼頭）", importer.send(:display_name, "棕20", "繞駛美堤碼頭")
+    assert_equal "棕20", importer.send(:display_name_en, "棕20", "本線")
+    assert_equal "棕20 (detour via Meiti Pier)", importer.send(:display_name_en, "棕20", "繞駛美堤碼頭")
+  end
+
+  test "aliases 棕20預 as 繞駛美堤碼頭 under 棕20" do
+    route = {
+      "RouteUID" => "TPE18508",
+      "RouteName" => { "Zh_tw" => "棕20預" },
+      "SubRoutes" => [
+        { "SubRouteUID" => "TPE160469", "SubRouteName" => { "Zh_tw" => "棕20預" }, "Direction" => 0 },
+        { "SubRouteUID" => "TPE160469", "SubRouteName" => { "Zh_tw" => "棕20預" }, "Direction" => 1 }
+      ]
+    }
+    aliased = Geojson::BusImporter.with_route_alias(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+
+    assert_equal "棕20", aliased["_import_ref"]
+    assert_equal "繞駛美堤碼頭", aliased["_import_detour"]
+    assert_equal "棕20預", aliased["_import_tdx_ref"]
+    assert_match(/\Ataipei_br20_\h{10}\z/, Geojson::BusImporter.slug_for(aliased, city:))
+    assert_equal "棕20（繞駛美堤碼頭）", importer.send(:display_name, "棕20", "繞駛美堤碼頭")
+  end
+
+  test "splits 苗栗 101 into 101 / 101A / 101B / 101A繞駛育達科大" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "MIA0737",
+      "RouteName" => { "Zh_tw" => "101" },
+      "SubRoutes" => [
+        sub.("101", 0, "MIA073701"), sub.("101", 1, "MIA073702"),
+        sub.("101A", 0, "MIA0737A1"), sub.("101A", 1, "MIA0737A2"),
+        sub.("101B", 0, "MIA0737B1"), sub.("101B", 1, "MIA0737B2"),
+        sub.("101C", 0, "MIA0737C1"), sub.("101C", 1, "MIA0737C2")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("MiaoliCounty")
+
+    assert_equal %w[101 101A 101B 101A], variants.map { |row| row["_import_ref"] }
+    assert_equal %w[本線 本線 本線 繞駛育達科大], variants.map { |row| row["_import_detour"] }
+    assert_equal %w[miaoli_county_101 miaoli_county_101a miaoli_county_101b miaoli_county_101a_f4d9744783],
+      variants.map { |row| Geojson::BusImporter.slug_for(row, city:) }
+    assert_equal %w[MIA073701 MIA073702], variants[0]["_import_sub_uids"]
+    assert_equal %w[MIA0737A1 MIA0737A2], variants[1]["_import_sub_uids"]
+    assert_equal %w[MIA0737C1 MIA0737C2], variants[3]["_import_sub_uids"]
+  end
+
+  test "aliases 三峽-捷運永寧站 as 916跳蛙" do
+    route = {
+      "RouteUID" => "NWT17689",
+      "RouteName" => { "Zh_tw" => "三峽-捷運永寧站" },
+      "SubRoutes" => [
+        { "SubRouteUID" => "NWT158867", "SubRouteName" => { "Zh_tw" => "三峽-捷運永寧站" }, "Direction" => 0 }
+      ]
+    }
+    aliased = Geojson::BusImporter.with_route_alias(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+
+    assert_equal "916跳蛙", aliased["_import_ref"]
+    assert_equal "三峽-捷運永寧站", aliased["_import_tdx_ref"]
+    assert_nil aliased["_import_detour"]
+    assert_equal "new_taipei_916jumpfrog", Geojson::BusImporter.slug_for(aliased, city:)
+    assert_equal [ 900, :leapfrog ], Geojson::BusCatalog.browse_bands("916跳蛙")
+  end
+
   test "splits 紅19經天母國中 into 本線 / 繞駛天母國中" do
     sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
     route = {
@@ -231,12 +518,68 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[TPE15341], main["_import_sub_uids"]
     assert_equal "本線", main["_import_main_label"]
     assert_equal %w[TPE161958], detour["_import_sub_uids"]
-    assert_equal "taipei_hong19", Geojson::BusImporter.slug_for(main, city:)
-    assert_match(/\Ataipei_hong19_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
-    assert_equal "紅19（本線）", importer.send(:display_name, "紅19", "本線")
+    assert_equal "taipei_r19", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_r19_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "紅19", importer.send(:display_name, "紅19", "本線")
     assert_equal "紅19（繞駛天母國中）", importer.send(:display_name, "紅19", "繞駛天母國中")
-    assert_equal "紅19 (Main Line)", importer.send(:display_name_en, "紅19", "本線")
+    assert_equal "紅19", importer.send(:display_name_en, "紅19", "本線")
     assert_equal "紅19 (detour via Tianmu Junior High School)", importer.send(:display_name_en, "紅19", "繞駛天母國中")
+  end
+
+  test "splits 藍28經環南市場 into 本線 / 繞駛環南市場" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE10721",
+      "RouteName" => { "Zh_tw" => "藍28" },
+      "SubRoutes" => [
+        sub.("藍28", 0, "TPE10721"), sub.("藍28", 1, "TPE10721"),
+        sub.("藍28經環南市場", 0, "TPE159425"), sub.("藍28經環南市場", 1, "TPE159425")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("Taipei")
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛環南市場" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE10721], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[TPE159425], detour["_import_sub_uids"]
+    assert_equal "taipei_bl28", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_bl28_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "藍28", importer.send(:display_name, "藍28", "本線")
+    assert_equal "藍28（繞駛環南市場）", importer.send(:display_name, "藍28", "繞駛環南市場")
+    assert_equal "藍28", importer.send(:display_name_en, "藍28", "本線")
+    assert_equal "藍28 (detour via Huannan Market)", importer.send(:display_name_en, "藍28", "繞駛環南市場")
+  end
+
+  test "splits 藍33繞 into 本線 / 繞駛光復國中小" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "NWT16471",
+      "RouteName" => { "Zh_tw" => "藍33" },
+      "SubRoutes" => [
+        sub.("藍33", 0, "NWT157494"), sub.("藍33", 1, "NWT157494"),
+        sub.("藍33繞", 0, "NWT159295"), sub.("藍33繞", 1, "NWT159295")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+    main = variants.find { |row| row["_import_blank_sub"] }
+    detour = variants.find { |row| row["_import_detour"] == "繞駛光復國中小" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[NWT157494], main["_import_sub_uids"]
+    assert_equal "本線", main["_import_main_label"]
+    assert_equal %w[NWT159295], detour["_import_sub_uids"]
+    assert_equal "new_taipei_bl33", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_bl33_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "藍33", importer.send(:display_name, "藍33", "本線")
+    assert_equal "藍33（繞駛光復國中小）", importer.send(:display_name, "藍33", "繞駛光復國中小")
+    assert_equal "藍33", importer.send(:display_name_en, "藍33", "本線")
+    assert_equal "藍33 (detour via Guangfu Elementary & Junior High)", importer.send(:display_name_en, "藍33", "繞駛光復國中小")
   end
 
   test "splits 紅22台北港去／返 into 本線 / 繞駛台北港" do
@@ -261,11 +604,11 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT157738], main["_import_sub_uids"]
     assert_equal "本線", main["_import_main_label"]
     assert_equal %w[NWT161277 NWT161278].sort, port["_import_sub_uids"].sort
-    assert_equal "new_taipei_hong22", Geojson::BusImporter.slug_for(main, city:)
-    assert_match(/\Anew_taipei_hong22_\h{10}\z/, Geojson::BusImporter.slug_for(port, city:))
-    assert_equal "紅22（本線）", importer.send(:display_name, "紅22", "本線")
+    assert_equal "new_taipei_r22", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_r22_\h{10}\z/, Geojson::BusImporter.slug_for(port, city:))
+    assert_equal "紅22", importer.send(:display_name, "紅22", "本線")
     assert_equal "紅22（繞駛台北港）", importer.send(:display_name, "紅22", "繞駛台北港")
-    assert_equal "紅22 (Main Line)", importer.send(:display_name_en, "紅22", "本線")
+    assert_equal "紅22", importer.send(:display_name_en, "紅22", "本線")
     assert_equal "紅22 (detour via Taipei Port)", importer.send(:display_name_en, "紅22", "繞駛台北港")
   end
 
@@ -291,11 +634,11 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT157667], main["_import_sub_uids"]
     assert_equal "本線", main["_import_main_label"]
     assert_equal %w[NWT159327 NWT159328 NWT159777].sort, skip["_import_sub_uids"].sort
-    assert_equal "new_taipei_hong26", Geojson::BusImporter.slug_for(main, city:)
-    assert_match(/\Anew_taipei_hong26_\h{10}\z/, Geojson::BusImporter.slug_for(skip, city:))
-    assert_equal "紅26（本線）", importer.send(:display_name, "紅26", "本線")
+    assert_equal "new_taipei_r26", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_r26_\h{10}\z/, Geojson::BusImporter.slug_for(skip, city:))
+    assert_equal "紅26", importer.send(:display_name, "紅26", "本線")
     assert_equal "紅26（不經漁人碼頭）", importer.send(:display_name, "紅26", "不經漁人碼頭")
-    assert_equal "紅26 (Main Line)", importer.send(:display_name_en, "紅26", "本線")
+    assert_equal "紅26", importer.send(:display_name_en, "紅26", "本線")
     assert_equal "紅26 (skips Fisherman's Wharf)", importer.send(:display_name_en, "紅26", "不經漁人碼頭")
   end
 
@@ -319,11 +662,11 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[TPE155935], main["_import_sub_uids"]
     assert_equal "本線", main["_import_main_label"]
     assert_equal %w[TPE159663], detour["_import_sub_uids"]
-    assert_equal "taipei_hong50", Geojson::BusImporter.slug_for(main, city:)
-    assert_match(/\Ataipei_hong50_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
-    assert_equal "紅50（本線）", importer.send(:display_name, "紅50", "本線")
+    assert_equal "taipei_r50", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Ataipei_r50_\h{10}\z/, Geojson::BusImporter.slug_for(detour, city:))
+    assert_equal "紅50", importer.send(:display_name, "紅50", "本線")
     assert_equal "紅50（繞駛復興北路）", importer.send(:display_name, "紅50", "繞駛復興北路")
-    assert_equal "紅50 (Main Line)", importer.send(:display_name_en, "紅50", "本線")
+    assert_equal "紅50", importer.send(:display_name_en, "紅50", "本線")
     assert_equal "紅50 (detour via Fuxing North Rd.)", importer.send(:display_name_en, "紅50", "繞駛復興北路")
   end
 
@@ -361,9 +704,9 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "紅37", aliased["_import_ref"]
     assert_equal "繞駛海洋都心", aliased["_import_detour"]
     assert_equal "國家新都", plain["_import_main_label"]
-    assert_equal "new_taipei_hong37", Geojson::BusImporter.slug_for(main, city:)
-    assert_match(/\Anew_taipei_hong37_\h{10}\z/, Geojson::BusImporter.slug_for(school, city:))
-    assert_match(/\Anew_taipei_hong37_\h{10}\z/, Geojson::BusImporter.slug_for(aliased, city:))
+    assert_equal "new_taipei_r37", Geojson::BusImporter.slug_for(main, city:)
+    assert_match(/\Anew_taipei_r37_\h{10}\z/, Geojson::BusImporter.slug_for(school, city:))
+    assert_match(/\Anew_taipei_r37_\h{10}\z/, Geojson::BusImporter.slug_for(aliased, city:))
     assert_equal "紅37（國家新都）", importer.send(:display_name, "紅37", "國家新都")
     assert_equal "紅37（繞駛淡水商工）", importer.send(:display_name, "紅37", "繞駛淡水商工")
     assert_equal "紅37（繞駛海洋都心）", importer.send(:display_name, "紅37", "繞駛海洋都心")
@@ -446,10 +789,10 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_match(/\Anew_taipei_837sh_\h{10}\z/, Geojson::BusImporter.slug_for(fude, city:))
     assert_match(/\Anew_taipei_837sh_\h{10}\z/, Geojson::BusImporter.slug_for(hong, city:))
     assert_not_equal Geojson::BusImporter.slug_for(fude, city:), Geojson::BusImporter.slug_for(hong, city:)
-    assert_equal "837區（本線）", importer.send(:display_name, "837區", "本線")
+    assert_equal "837區", importer.send(:display_name, "837區", "本線")
     assert_equal "837區（繞駛竿蓁二街福德宮）", importer.send(:display_name, "837區", "繞駛竿蓁二街福德宮")
     assert_equal "837區（繞駛紅樹林路）", importer.send(:display_name, "837區", "繞駛紅樹林路")
-    assert_equal "837區 (Main Line)", importer.send(:display_name_en, "837區", "本線")
+    assert_equal "837區", importer.send(:display_name_en, "837區", "本線")
     assert_equal "837區 (detour via Qianzhen 2nd St. Fude Temple)", importer.send(:display_name_en, "837區", "繞駛竿蓁二街福德宮")
     assert_equal "837區 (detour via Hongshulin Rd.)", importer.send(:display_name_en, "837區", "繞駛紅樹林路")
   end
@@ -473,9 +816,9 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT158016], extension["_import_sub_uids"]
     assert_equal "new_taipei_819sub", Geojson::BusImporter.slug_for(main, city:)
     assert_match(/\Anew_taipei_819sub_\h{10}\z/, Geojson::BusImporter.slug_for(extension, city:))
-    assert_equal "819副（本線）", importer.send(:display_name, "819副", "本線")
+    assert_equal "819副", importer.send(:display_name, "819副", "本線")
     assert_equal "819副（延駛石碇）", importer.send(:display_name, "819副", "延駛石碇")
-    assert_equal "819副 (Main Line)", importer.send(:display_name_en, "819副", "本線")
+    assert_equal "819副", importer.send(:display_name_en, "819副", "本線")
     assert_equal "819副 (extended to Shiding)", importer.send(:display_name_en, "819副", "延駛石碇")
   end
 
@@ -552,10 +895,10 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "new_taipei_851", Geojson::BusImporter.slug_for(main, city:)
     assert_match(/\Anew_taipei_851_\h{10}\z/, Geojson::BusImporter.slug_for(skip, city:))
     assert_match(/\Anew_taipei_851_\h{10}\z/, Geojson::BusImporter.slug_for(ext, city:))
-    assert_equal "851（本線）", importer.send(:display_name, "851", "本線")
+    assert_equal "851", importer.send(:display_name, "851", "本線")
     assert_equal "851（不經二甲）", importer.send(:display_name, "851", "不經二甲")
     assert_equal "851（延駛邱厝巷）", importer.send(:display_name, "851", "延駛邱厝巷")
-    assert_equal "851 (Main Line)", importer.send(:display_name_en, "851", "本線")
+    assert_equal "851", importer.send(:display_name_en, "851", "本線")
     assert_equal "851 (skips Erjia)", importer.send(:display_name_en, "851", "不經二甲")
     assert_equal "851 (extended to Qiucuo Lane)", importer.send(:display_name_en, "851", "延駛邱厝巷")
   end
@@ -586,10 +929,10 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT159492], by_label["返程不經黎明、不繞三民路"]["_import_sub_uids"]
     assert_equal "new_taipei_918", Geojson::BusImporter.slug_for(main, city:)
     assert_match(/\Anew_taipei_918_\h{10}\z/, Geojson::BusImporter.slug_for(by_label["繞駛三民路"], city:))
-    assert_equal "918（本線）", importer.send(:display_name, "918", "本線")
+    assert_equal "918", importer.send(:display_name, "918", "本線")
     assert_equal "918（繞駛三民路）", importer.send(:display_name, "918", "繞駛三民路")
     assert_equal "918（繞駛三民路、不經黎明）", importer.send(:display_name, "918", "繞駛三民路、不經黎明")
-    assert_equal "918 (Main Line)", importer.send(:display_name_en, "918", "本線")
+    assert_equal "918", importer.send(:display_name_en, "918", "本線")
     assert_equal "918 (detour via Sanmin Rd.)", importer.send(:display_name_en, "918", "繞駛三民路")
   end
 
@@ -617,6 +960,41 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "917（美術館發車）", importer.send(:display_name, "917", "美術館發車")
     assert_equal "917 (from Yingge Station)", importer.send(:display_name_en, "917", "鶯歌車站發車")
     assert_equal "917 (from Art Museum)", importer.send(:display_name_en, "917", "美術館發車")
+  end
+
+  test "splits 綠9耕莘／北新國小 大千豪景發車 from 大香山發車" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    gengxin = { "RouteName" => { "Zh_tw" => "綠9耕莘" },
+                "SubRoutes" => [
+                  sub.("綠9耕莘", 0, "NWT157515"), sub.("綠9耕莘", 1, "NWT157515"),
+                  sub.("綠9耕莘大千豪景", 0, "NWT159220"), sub.("綠9耕莘大千豪景", 1, "NWT159220")
+                ] }
+    beixin = { "RouteName" => { "Zh_tw" => "綠9北新國小" },
+               "SubRoutes" => [
+                 sub.("綠9北新國小", 0, "NWT157516"), sub.("綠9北新國小", 1, "NWT157516"),
+                 sub.("綠9北新國小大千豪景", 0, "NWT159221"), sub.("綠9北新國小大千豪景", 1, "NWT159221")
+               ] }
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+
+    gengxin_variants = Geojson::BusImporter.detour_variants(gengxin)
+    gengxin_main = gengxin_variants.find { |row| row["_import_blank_sub"] }
+    gengxin_hao = gengxin_variants.find { |row| row["_import_detour"] == "大千豪景發車" }
+    assert_equal 2, gengxin_variants.size
+    assert_equal "大香山發車", gengxin_main["_import_main_label"]
+    assert_equal %w[NWT157515], gengxin_main["_import_sub_uids"]
+    assert_equal %w[NWT159220], gengxin_hao["_import_sub_uids"]
+    assert_equal "綠9耕莘（大香山發車）", importer.send(:display_name, "綠9耕莘", "大香山發車")
+    assert_equal "綠9耕莘（大千豪景發車）", importer.send(:display_name, "綠9耕莘", "大千豪景發車")
+
+    beixin_variants = Geojson::BusImporter.detour_variants(beixin)
+    beixin_main = beixin_variants.find { |row| row["_import_blank_sub"] }
+    beixin_hao = beixin_variants.find { |row| row["_import_detour"] == "大千豪景發車" }
+    assert_equal 2, beixin_variants.size
+    assert_equal "大香山發車", beixin_main["_import_main_label"]
+    assert_equal %w[NWT157516], beixin_main["_import_sub_uids"]
+    assert_equal %w[NWT159221], beixin_hao["_import_sub_uids"]
+    assert_equal "綠9北新國小（大千豪景發車）", importer.send(:display_name, "綠9北新國小", "大千豪景發車")
+    assert_equal "綠9耕莘 (from Daqian Haojing)", importer.send(:display_name_en, "綠9耕莘", "大千豪景發車")
   end
 
   test "splits 859寵物公車 from unlabeled main" do
@@ -743,9 +1121,9 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT161057], ext["_import_sub_uids"]
     assert_equal "new_taipei_878", Geojson::BusImporter.slug_for(main, city:)
     assert_match(/\Anew_taipei_878_\h{10}\z/, Geojson::BusImporter.slug_for(ext, city:))
-    assert_equal "878（本線）", importer.send(:display_name, "878", "本線")
+    assert_equal "878", importer.send(:display_name, "878", "本線")
     assert_equal "878（延駛淡水商工）", importer.send(:display_name, "878", "延駛淡水商工")
-    assert_equal "878 (Main Line)", importer.send(:display_name_en, "878", "本線")
+    assert_equal "878", importer.send(:display_name_en, "878", "本線")
     assert_equal "878 (extended to Tamsui Vocational High School)", importer.send(:display_name_en, "878", "延駛淡水商工")
   end
 
@@ -900,10 +1278,10 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_match(/\Anew_taipei_657_\h{10}\z/, Geojson::BusImporter.slug_for(yard, city:))
     assert_match(/\Anew_taipei_657_\h{10}\z/, Geojson::BusImporter.slug_for(yanhe, city:))
     assert_not_equal Geojson::BusImporter.slug_for(yard, city:), Geojson::BusImporter.slug_for(yanhe, city:)
-    assert_equal "657（本線）", importer.send(:display_name, "657", "本線")
+    assert_equal "657", importer.send(:display_name, "657", "本線")
     assert_equal "657（延和路）", importer.send(:display_name, "657", "延和路")
     assert_equal "657（海山拖吊場）", importer.send(:display_name, "657", "海山拖吊場")
-    assert_equal "657 (Main Line)", importer.send(:display_name_en, "657", "本線")
+    assert_equal "657", importer.send(:display_name_en, "657", "本線")
     assert_equal "657 (Yanhe Rd.)", importer.send(:display_name_en, "657", "延和路")
     assert_equal "657 (Haishan Tow Yard)", importer.send(:display_name_en, "657", "海山拖吊場")
   end
@@ -1025,14 +1403,14 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[NWT157601 NWT159117], main["_import_sub_uids"]
     assert_equal %w[NWT159187 NWT159188], shuinandong["_import_sub_uids"]
     assert_equal %w[NWT161217 NWT159117], weiyuan["_import_sub_uids"]
-    assert_match(/\Anew_taipei_886_\h{10}\z/, Geojson::BusImporter.slug_for(main, city:))
+    assert_equal "new_taipei_886", Geojson::BusImporter.slug_for(main, city:)
     assert_match(/\Anew_taipei_886_\h{10}\z/, Geojson::BusImporter.slug_for(shuinandong, city:))
     assert_match(/\Anew_taipei_886_\h{10}\z/, Geojson::BusImporter.slug_for(weiyuan, city:))
     refute_equal Geojson::BusImporter.slug_for(main, city:), Geojson::BusImporter.slug_for(shuinandong, city:)
-    assert_equal "886（本線）", importer.send(:display_name, "886", "本線")
+    assert_equal "886", importer.send(:display_name, "886", "本線")
     assert_equal "886（繞駛水湳洞）", importer.send(:display_name, "886", "繞駛水湳洞")
     assert_equal "886（繞駛威遠廟）", importer.send(:display_name, "886", "繞駛威遠廟")
-    assert_equal "886 (Main Line)", importer.send(:display_name_en, "886", "本線")
+    assert_equal "886", importer.send(:display_name_en, "886", "本線")
     assert_equal "886 (detour via Shuinandong)", importer.send(:display_name_en, "886", "繞駛水湳洞")
     assert_equal "886 (detour via Weiyuan Temple)", importer.send(:display_name_en, "886", "繞駛威遠廟")
   end
@@ -1057,11 +1435,11 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal 2, variants.size
     assert_equal %w[TPE158420 TPE158419], main["_import_sub_uids"]
     assert_equal %w[TPE157609 TPE157610], campus["_import_sub_uids"]
-    assert_equal "taipei_hong5_2441bedf1c", Geojson::BusImporter.slug_for(main, city:)
-    assert_equal "taipei_hong5_312257b87e", Geojson::BusImporter.slug_for(campus, city:)
-    assert_equal "紅5（本線）", importer.send(:display_name, "紅5", "本線")
+    assert_equal "taipei_r5", Geojson::BusImporter.slug_for(main, city:)
+    assert_equal "taipei_r5_312257b87e", Geojson::BusImporter.slug_for(campus, city:)
+    assert_equal "紅5", importer.send(:display_name, "紅5", "本線")
     assert_equal "紅5（繞駛文化大學）", importer.send(:display_name, "紅5", "繞駛文化大學")
-    assert_equal "紅5 (Main Line)", importer.send(:display_name_en, "紅5", "本線")
+    assert_equal "紅5", importer.send(:display_name_en, "紅5", "本線")
     assert_equal "紅5 (detour via Chinese Culture University)", importer.send(:display_name_en, "紅5", "繞駛文化大學")
     assert_equal %w[紅5往劍潭經文大 紅5往陽明山經文大], Geojson::BusImporter.path_pair_subroute_names("繞駛文化大學")
   end
@@ -1091,6 +1469,95 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "788（延駛水湳洞）", importer.send(:display_name, "788", "延駛水湳洞")
     assert_equal "788 (Jinguashi)", importer.send(:display_name_en, "788", "金瓜石")
     assert_equal "788 (extended to Shuinandong)", importer.send(:display_name_en, "788", "延駛水湳洞")
+  end
+
+  test "三鶯2 path pairs split 本線 / 延駛客家文化園區" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "NWT16189",
+      "RouteName" => { "Zh_tw" => "三鶯2線(原812)" },
+      "SubRoutes" => [
+        sub.("三鶯2線三峽-捷運橫溪站", 0, "NWT162575"), sub.("三鶯2線三峽-捷運橫溪站", 1, "NWT162575"),
+        sub.("三鶯2線客家文化園區正門-捷運橫溪站", 0, "NWT162601"), sub.("三鶯2線客家文化園區正門-捷運橫溪站", 1, "NWT162601")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    city = Geojson::BusCatalog.find("NewTaipei")
+    importer = Geojson::BusImporter.new(city_id: "NewTaipei")
+    main = variants.find { |row| row["_import_detour"] == "本線" }
+    extension = variants.find { |row| row["_import_detour"] == "延駛客家文化園區" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[NWT162575], main["_import_sub_uids"]
+    assert_equal %w[NWT162601], extension["_import_sub_uids"]
+    assert_equal "new_taipei_2_812_779e8e4e31", Geojson::BusImporter.slug_for(main, city:)
+    assert_equal "new_taipei_2_812_779e8e4e31_539fe0494d", Geojson::BusImporter.slug_for(extension, city:)
+    assert_equal "三鶯2線(原812)", importer.send(:display_name, "三鶯2線(原812)", "本線")
+    assert_equal "三鶯2線(原812)（延駛客家文化園區）", importer.send(:display_name, "三鶯2線(原812)", "延駛客家文化園區")
+    assert_equal "三鶯2線(原812)", importer.send(:display_name_en, "三鶯2線(原812)", "本線")
+    assert_equal "三鶯2線(原812) (extended to Hakka Museum)", importer.send(:display_name_en, "三鶯2線(原812)", "延駛客家文化園區")
+    assert_equal %w[三鶯2線三峽-捷運橫溪站 三鶯2線三峽-捷運橫溪站], Geojson::BusImporter.path_pair_subroute_names("本線")
+    assert_equal %w[三鶯2線客家文化園區正門-捷運橫溪站 三鶯2線客家文化園區正門-捷運橫溪站],
+      Geojson::BusImporter.path_pair_subroute_names("延駛客家文化園區")
+  end
+
+  test "南環幹線 path pairs split 安康路 / 捷運新店站發車" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE10142",
+      "RouteName" => { "Zh_tw" => "南環幹線" },
+      "SubRoutes" => [
+        sub.("南環幹線調度站發車", 0, "TPE10142"), sub.("南環幹線調度站發車", 1, "TPE10142"),
+        sub.("南環幹線捷運新店站發車", 0, "TPE157758"), sub.("南環幹線捷運新店站發車", 1, "TPE157758"),
+        sub.("南環幹線捷運新店站－新店站", 0, "TPE162499"), sub.("南環幹線捷運新店站－新店站", 1, "TPE162499"),
+        sub.("南環幹線新店站－捷運新店站", 0, "TPE162500"), sub.("南環幹線新店站－捷運新店站", 1, "TPE162500")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    ankang = variants.find { |row| row["_import_detour"] == "安康路" }
+    xindian = variants.find { |row| row["_import_detour"] == "捷運新店站發車" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE10142], ankang["_import_sub_uids"]
+    assert_equal %w[TPE157758], xindian["_import_sub_uids"]
+    assert_equal "南環幹線（經安康路）", importer.send(:display_name, "南環幹線", "安康路")
+    assert_equal "南環幹線（捷運新店站發車）", importer.send(:display_name, "南環幹線", "捷運新店站發車")
+    assert_equal "南環幹線 (Ankang Rd.)", importer.send(:display_name_en, "南環幹線", "安康路")
+    assert_equal "南環幹線 (from MRT Xindian Station)", importer.send(:display_name_en, "南環幹線", "捷運新店站發車")
+    assert_equal %w[南環幹線調度站發車 南環幹線調度站發車],
+      Geojson::BusImporter.path_pair_subroute_names("安康路")
+  end
+
+  test "仁愛幹線 path pairs split 本線 / 假日動線" do
+    sub = ->(name, direction, uid) { { "SubRouteUID" => uid, "SubRouteName" => { "Zh_tw" => name }, "Direction" => direction } }
+    route = {
+      "RouteUID" => "TPE10932",
+      "RouteName" => { "Zh_tw" => "仁愛幹線" },
+      "SubRoutes" => [
+        sub.("仁愛幹線(板橋發車)", 0, "TPE101910"), sub.("仁愛幹線(板橋發車)", 1, "TPE101910"),
+        sub.("仁愛幹線(南港發車)", 0, "TPE109320"), sub.("仁愛幹線(南港發車)", 1, "TPE109320"),
+        sub.("仁愛幹線(板橋發車)假日", 0, "TPE157451"), sub.("仁愛幹線(板橋發車)假日", 1, "TPE157451"),
+        sub.("仁愛幹線(南港發車)假日", 0, "TPE157452"), sub.("仁愛幹線(南港發車)假日", 1, "TPE157452"),
+        sub.("仁愛幹線(板橋發車)半", 0, "TPE157833"),
+        sub.("仁愛幹線(板橋發車)半(假日)", 0, "TPE157834"),
+        sub.("仁愛幹線(南港發車)半", 1, "TPE157835")
+      ]
+    }
+    variants = Geojson::BusImporter.detour_variants(route)
+    importer = Geojson::BusImporter.new(city_id: "Taipei")
+    main = variants.find { |row| row["_import_detour"] == "本線" }
+    holiday = variants.find { |row| row["_import_detour"] == "假日動線" }
+
+    assert_equal 2, variants.size
+    assert_equal %w[TPE101910], main["_import_sub_uids"]
+    assert_equal %w[TPE157451], holiday["_import_sub_uids"]
+    assert_equal "仁愛幹線", importer.send(:display_name, "仁愛幹線", "本線")
+    assert_equal "仁愛幹線（假日動線）", importer.send(:display_name, "仁愛幹線", "假日動線")
+    assert_equal "仁愛幹線", importer.send(:display_name_en, "仁愛幹線", "本線")
+    assert_equal "仁愛幹線 (Holiday Routing)", importer.send(:display_name_en, "仁愛幹線", "假日動線")
+    assert_equal %w[仁愛幹線(板橋發車)假日 仁愛幹線(板橋發車)假日],
+      Geojson::BusImporter.path_pair_subroute_names("假日動線")
   end
 
   test "716 path pairs split 低地板 / 非低地板" do
@@ -1126,6 +1593,12 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal %w[716捷運淡水站不繞 716野柳地質公園不繞], Geojson::BusImporter.path_pair_subroute_names("低地板")
     note = Geojson::BusImporter.service_note_for("716(台灣好行-皇冠北海岸線)")
     assert_equal "5–10月每日；11–4月僅假日", note["zh"]
+  end
+
+  test "notes 小26 16:45 school-day-only trip" do
+    note = Geojson::BusImporter.service_note_for("小26")
+    assert_equal "16:45 班次僅於泉源國小上課期間行駛（例假日及寒暑假停駛）", note["zh"]
+    assert_match(/Quanyuan Elementary school days/i, note["en"])
   end
 
   test "notes reservation SubRoutes that need advance booking" do
@@ -1302,7 +1775,7 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "往舊莊", branch["_import_detour"]
     assert_equal "三重客運", importer.send(:operator_for, main)[:name]
     assert_equal "大都會客運", importer.send(:operator_for, branch)[:name]
-    assert_equal "#7CB342", Geojson::BusOperatorColors.second_color("三重客運", "大都會客運")
+    assert_equal "#558B2F", Geojson::BusOperatorColors.second_color("三重客運", "大都會客運")
     assert_equal [ "306(三重)" ], Geojson::BusServiceDays.own_rows(rows, ref: "306", name: "306").map { |row| row["SubRouteName"] }
     assert_equal [ "306(大都會)" ], Geojson::BusServiceDays.own_rows(rows, ref: "306", name: "306（往舊莊）", via: "往舊莊").map { |row| row["SubRouteName"] }
   end
@@ -1320,7 +1793,7 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
 
     assert_equal %w[首都客運 大都會客運], operators.map { |row| row[:name] }
     assert_equal "Metropolitan Bus", operators.last[:name_en]
-    assert_equal "#7CB342", Geojson::BusOperatorColors.second_color(operators[0][:name], operators[1][:name], ref: "982")
+    assert_equal "#558B2F", Geojson::BusOperatorColors.second_color(operators[0][:name], operators[1][:name], ref: "982")
   end
 
   test "splits a short 繞 label listed as a detour" do
@@ -1386,9 +1859,9 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
 
   test "ref_slug keeps color-coded and Chinese route names distinct" do
     assert_equal "32", Geojson::BusImporter.ref_slug("32")
-    assert_equal "hong32", Geojson::BusImporter.ref_slug("紅32")
-    assert_equal "lan1", Geojson::BusImporter.ref_slug("藍1")
-    assert_equal "shimin1", Geojson::BusImporter.ref_slug("市民1")
+    assert_equal "r32", Geojson::BusImporter.ref_slug("紅32")
+    assert_equal "bl1", Geojson::BusImporter.ref_slug("藍1")
+    assert_equal "m1", Geojson::BusImporter.ref_slug("市民1")
     assert_equal "311sh", Geojson::BusImporter.ref_slug("311區")
     assert_equal "791sh", Geojson::BusImporter.ref_slug("791區")
     assert_equal "645sub", Geojson::BusImporter.ref_slug("645副")
@@ -1396,17 +1869,26 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_match(/\A791_[0-9a-f]{10}\z/, Geojson::BusImporter.ref_slug("791經貢寮區衛生"))
     refute_equal Geojson::BusImporter.ref_slug("紅32"), Geojson::BusImporter.ref_slug("32")
     refute_equal Geojson::BusImporter.ref_slug("內湖幹線"), Geojson::BusImporter.ref_slug("紅32")
-    assert_match(/\Aganxian_[0-9a-f]{10}\z/, Geojson::BusImporter.ref_slug("內湖幹線"))
+    assert_match(/\Aml_[0-9a-f]{10}\z/, Geojson::BusImporter.ref_slug("內湖幹線"))
   end
 
-  test "modernize_variant_slug maps legacy qu/fu tokens" do
+  test "modernize_variant_slug maps legacy qu/fu and color tokens" do
     assert_equal "taipei_311sh", Geojson::BusImporter.modernize_variant_slug("taipei_311qu")
     assert_equal "taipei_645sub", Geojson::BusImporter.modernize_variant_slug("taipei_645fu")
-    assert_equal "kaohsiung_ju20bsub_sh_493aafc87e",
+    assert_equal "kaohsiung_o20bsub_sh_493aafc87e",
       Geojson::BusImporter.modernize_variant_slug("kaohsiung_ju20bfu_qu_493aafc87e")
     assert_equal "taichung_500_sh1_c44e12253d",
       Geojson::BusImporter.modernize_variant_slug("taichung_500_qu1_c44e12253d")
     assert_equal "tra_fugang_depot", Geojson::BusImporter.modernize_variant_slug("tra_fugang_depot")
+    assert_equal "taipei_br20", Geojson::BusImporter.modernize_variant_slug("taipei_zong20")
+    assert_equal "taipei_r19", Geojson::BusImporter.modernize_variant_slug("taipei_hong19")
+    assert_equal "taipei_bl20", Geojson::BusImporter.modernize_variant_slug("taipei_lan20")
+    assert_equal "new_taipei_g9", Geojson::BusImporter.modernize_variant_slug("new_taipei_lu9")
+    assert_equal "new_taipei_o5", Geojson::BusImporter.modernize_variant_slug("new_taipei_ju5")
+    assert_equal "taipei_ml_004c2f2ec4", Geojson::BusImporter.modernize_variant_slug("taipei_ganxian_004c2f2ec4")
+    assert_equal "tainan_brml", Geojson::BusImporter.modernize_variant_slug("tainan_zongganxian")
+    assert_equal "kaohsiung_60_mlsh_1d176a4e42",
+      Geojson::BusImporter.modernize_variant_slug("kaohsiung_60_ganxiansh_1d176a4e42")
   end
 
   test "imports Keelung city bus geometry and stop points without operator fields" do
@@ -1908,7 +2390,7 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
 
     slugs = Geojson::BusImporter.grouped_routes(routes, city:).map(&:first)
 
-    assert_includes slugs, "kaohsiung_hong1"
+    assert_includes slugs, "kaohsiung_r1"
     assert_not_includes slugs, "kaohsiung_95c1ce5b71"
     assert(slugs.none? { |slug| slug.include?("測試") || slug.match?(/95c1ce5b71|87ee037057/) })
   end

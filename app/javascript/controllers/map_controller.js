@@ -1,13 +1,17 @@
 // airport-mrt-colors-v3: commuter #0073B7, express #6A2C91, solid parallel tracks
 import { Controller } from "@hotwired/stimulus"
 import { VehicleCanvasLayer } from "transit/vehicle_canvas_layer"
+import { YoubikeLayer } from "transit/youbike_layer"
+import { TrafficLayer } from "transit/traffic_layer"
 import { motionKind, easedProgress, speedKmh } from "transit/motion_profile"
 import { buildChainage, longestTrackLine, nearestProjection, pointAtDistance } from "transit/track_chainage"
 
 const LEAFLET_BOUNDS = [ [ 21.85, 118.15 ], [ 26.45, 122.25 ] ]
 const VIEW_REGION_STORAGE_KEY = "map-view-region"
 const MAP_CAMERA_STORAGE_KEY = "map-camera"
-const TRANSPORT_MODES = [ "rail", "bus" ]
+const MAP_LAYER_STATE_STORAGE_KEY = "map-layer-state"
+const MAP_LOCALE_RELOAD_FLAG = "map-locale-reload"
+const TRANSPORT_MODES = [ "rail", "bus", "ferry", "flight", "bike" ]
 const VIEW_REGION_IDS = [ "north", "central", "south", "east" ]
 const VIEW_REGIONS = {
   north: {
@@ -16,7 +20,6 @@ const VIEW_REGIONS = {
     extraRouteIds: [
       "western_trunk_north", "neiwan_line", "liujia_line", "pingxi_line", "shenao_line",
       "taiwan_hsr",
-      "tamsui_bali_ferry", "dadaocheng_tamsui_ferry", "tamsui_fishermans_wharf_ferry", "keelung_matsu_ferry",
       "maokong_gondola", "taoyuan_airport_skytrain", "wulai_trolley", "shenao_rail_bike"
     ]
   },
@@ -27,7 +30,7 @@ const VIEW_REGIONS = {
       "mountain_line", "sea_line", "jiji_line", "chengzhui_line", "taichung_port_line",
       "taiwan_hsr",
       "huwei_sugar_railway", "xihu_sugar_tourist_railway",
-      "sun_moon_lake_ferry", "sun_moon_ropeway", "shengxing_old_mountain_line"
+      "sun_moon_ropeway", "shengxing_old_mountain_line"
     ]
   },
   south: {
@@ -37,7 +40,6 @@ const VIEW_REGIONS = {
       "western_trunk_south", "pingtung_line", "south_link", "shalun_line",
       "taiwan_hsr",
       "qiaotou_sugar_railway", "suantou_sugar_railway", "wushulin_sugar_railway",
-      "cijin_ferry", "kw2_cijin_ferry", "liuqiu_ferry", "budai_penghu_ferry", "kaohsiung_penghu_ferry",
       "alishan_forest_railway", "eda_ropeway", "jianhushan_ropeway"
     ]
   },
@@ -47,7 +49,6 @@ const VIEW_REGIONS = {
     extraRouteIds: [
       "yilan_line", "beihui_line", "taidong_line", "south_link", "hualien_port_line",
       "guangfu_sugar_railway",
-      "green_island_ferry", "orchid_island_ferry",
       "taipingshan_forest_railway"
     ]
   }
@@ -70,6 +71,11 @@ const LAYER_COLORS = {
 }
 
 const MAX_SNAP_DISTANCE_METERS = 350
+// Domestic flights follow the standard track learned from real flights
+// (great-circle sketch only for routes not yet observed).
+// Soft-follow keeps them on the airway; larger offsets stay as real deviations.
+const FLIGHT_CORRIDOR_HARD_METERS = 8_000
+const FLIGHT_CORRIDOR_SOFT_METERS = 28_000
 
 const AIRPORT_MRT_COMMUTER_COLOR = "#0073B7"
 const AIRPORT_MRT_BRAND_COLOR = "#6A2C91"
@@ -128,11 +134,20 @@ const ROUNDABOUT_FIT_METERS = 2
 const ROUNDABOUT_MIN_RADIUS_METERS = 18
 const ROUNDABOUT_MAX_RADIUS_METERS = 120
 const ROUNDABOUT_MIN_SWEEP_DEG = 70
-// Weekday trips (busier direction): few trips wash toward the basemap (淺),
-// many keep the operator colour (實). Log scale between these anchors.
+// Trips in the busier direction (weekday or today’s 例假日 schedule): few trips
+// wash toward the basemap (淺), many keep the operator colour (實). Log scale.
 const BUS_FREQUENCY_FAINT_TRIPS = 4
 const BUS_FREQUENCY_FULL_TRIPS = 64
-const BUS_FREQUENCY_MAX_FADE = 0.88
+// Cap wash so sparse lines (e.g. 棕21's 4 weekday trips) stay readable on the basemap.
+const BUS_FREQUENCY_MAX_FADE = 0.55
+// Canvas ignores CSS drop-shadow on path.route-line--pale; draw a dark underlay instead.
+// Frequency wash ≥ this fade (≈ ≤12 weekday trips) always gets a rim — mid greens
+// like 三重客運 #16A34A stay under the brightness gate even when heavily washed.
+// Keep EXTRA_WEIGHT hairline-thin: the rim should read as an edge, not a casing.
+const BUS_PALE_OUTLINE_COLOR = "#111827"
+const BUS_PALE_OUTLINE_EXTRA_WEIGHT = 1.5
+const BUS_PALE_OUTLINE_MIN_FADE = 0.3
+const BUS_PALE_OUTLINE_OPACITY = 0.7
 // Joint routes: solid colour_1 under dashed colour_2. Canvas has no dashOffset,
 // so the second ink must sit opaque on top rather than share a zebra offset.
 const BUS_JOINT_DASH = "14 11"
@@ -197,7 +212,16 @@ const PREFETCH_NEIGHBOR_ROUTE_LIMIT = 8
 const VEHICLE_MIN_ZOOM = 5
 const VEHICLE_TAG_ZOOM = 10
 const STATION_LABEL_MIN_ZOOM = 14
+// Zoomed further out than this, station dots, transfer ovals and the
+// transfer connection lines are hidden: only the route lines remain.
+const STATION_MARKER_MIN_ZOOM = 11
 const STATION_LABEL_PRIORITY_ZOOM = 12
+// Bidirectional same-name stops (opposite kerbs): labels sit on the outer
+// sides of the road so collision alone does not hide the twin — merge them
+// into one midpoint label until zoomed in enough to read both poles.
+const STATION_LABEL_PAIR_MERGE_PX = 56
+const STATION_LABEL_PAIR_MERGE_METERS = 75
+const STATION_LABEL_PAIR_KEEP_BOTH_ZOOM = 18
 const CARTO_LIGHT_BASEMAP_URL = "https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png"
 const CARTO_DARK_BASEMAP_URL = "https://{s}.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}{r}.png"
 const ESRI_SAT_BASEMAP_URL = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
@@ -210,18 +234,12 @@ const NLSC_BASEMAP_ATTRIBUTION_NAMES = { zh: "內政部國土測繪中心", en: 
 const BASEMAP_MODE_STORAGE_KEY = "map-basemap-style"
 const LEGACY_BASEMAP_MODE_STORAGE_KEY = "map-basemap"
 const LEGACY_NLSC_ENABLED_STORAGE_KEY = "map-nlsc-enabled"
-const NEARBY_PIN_STORAGE_KEY = "map-nearby-pins"
 const RIDE_STAMP_STORAGE_KEY = "map-ride-stamps"
-const RELAX_MODE_STORAGE_KEY = "map-relax-mode"
 const LIVE_OVERLAY_WINDOW_MS = 15 * 60 * 1000
-const NEARBY_RADIUS_M = 1500
 const STATION_BOARD_MINUTES = 60
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000
 const BOARD_PERIODS = [
   { id: "upcoming", from: null, until: null },
-  { id: "all", from: 0, until: 1440, jump: 8 * 60 },
-  { id: "dawn", from: 0, until: 6 * 60, jump: 5 * 60 },
-  { id: "early", from: 6 * 60, until: 9 * 60, jump: 6 * 60 },
   { id: "morning", from: 9 * 60, until: 12 * 60, jump: 9 * 60 },
   { id: "midday", from: 12 * 60, until: 15 * 60, jump: 12 * 60 },
   { id: "afternoon", from: 15 * 60, until: 18 * 60, jump: 15 * 60 },
@@ -235,13 +253,9 @@ const ALERT_REFRESH_MS = 10 * 60 * 1000
 const LIVE_STALE_BACKOFF_MS = 2 * 60 * 1000
 const LIVE_STALE_REFRESH_MS = 5000
 const RIDE_STAMP_MIN_KM = 1
-const RELAX_HOP_DELAY_MS = 2500
 const GROUP_VIEW_REFRESH_MS = 1500
 const GROUP_VIEW_MAX_ZOOM = 14
-const NIGHT_START_HOUR = 18
-const NIGHT_END_HOUR = 6
 const HOP_CHAINAGE_MAX_OFFSET_KM = 0.4
-const CROSSING_MAX_OFFSET_KM = 0.08
 const SKYTRAIN_NORTH_STATION_ORDER = [ "ST1N", "ST2N" ]
 const SKYTRAIN_SOUTH_STATION_ORDER = [ "ST1S", "ST2S" ]
 const TRA_BRANCH_ROUTE_IDS = new Set([
@@ -330,7 +344,17 @@ export default class extends Controller {
     outOfStationTransfersUrl: { type: String, default: "/geojson/out_of_station_transfers.json" },
     cartoApiKey: { type: String, default: "" },
     googleMapsApiKey: { type: String, default: "" },
-    taoyuanTrunkNames: { type: Object, default: {} }
+    taoyuanTrunkNames: { type: Object, default: {} },
+    taipeiTrunkFormer: { type: Object, default: {} },
+    // True when Taiwan calendar marks today as a day off (週末／國定假日／補假).
+    busFrequencyHoliday: { type: Boolean, default: false },
+    youbikeUrl: { type: String, default: "/api/youbike_stations" },
+    youbikeLabels: { type: Object, default: {} },
+    trafficShapesUrl: { type: String, default: "/api/traffic/shapes" },
+    trafficLiveUrl: { type: String, default: "/api/traffic/live" },
+    trafficRoadsUrl: { type: String, default: "/api/traffic/roads" },
+    trafficLabels: { type: Object, default: {} },
+    bikeShareCatalog: { type: Object, default: {} }
   }
 
   static targets = [
@@ -346,20 +370,27 @@ export default class extends Controller {
     "stopSearch",
     "stopSearchList",
     "itineraryPlanner",
-    "itineraryOrigin",
-    "itineraryDestination",
+    "itineraryStops",
     "itineraryDepart",
-    "itineraryOriginList",
-    "itineraryDestinationList",
+    "itineraryMode",
+    "itineraryAllowTaxi",
+    "itineraryPlanButton",
     "itineraryStatus",
     "itineraryResults",
+    "itineraryTrip",
+    "itineraryViaTemplate",
+    "itineraryViaAdd",
     "categoryChip",
     "pageModeChip",
     "transportModeChip",
     "railCategoryChips",
     "busFilters",
     "busFilter",
-    "searchHint",
+    "bikeSidebar",
+    "youbikeDisplayChip",
+    "youbikeStatus",
+    "youbikeSearchInput",
+    "youbikeSearchResults",
     "busRouteBucket",
     "routeBrowser",
     "routeResults",
@@ -370,6 +401,8 @@ export default class extends Controller {
     "routeStopsList",
     "routeStopsEmpty",
     "basemapSelect",
+    "regionSwitcher",
+    "regionChip",
     "routeGroupCheckbox",
     "cancelRouteDisplay",
     "routeViewTab",
@@ -377,7 +410,9 @@ export default class extends Controller {
     "routeOfficialPanel",
     "routeOfficialLink",
     "routeOfficialImage",
+    "routeOfficialSchematic",
     "routeOfficialEmpty",
+    "routeOfficialSource",
     "routeStopsSection",
     "routeDetailsPanel"
   ]
@@ -471,19 +506,11 @@ export default class extends Controller {
     this.routeChainage = {}
     this.hopChainage = {}
     this.vehicleCanvas = null
-    this.crossingGroup = null
-    this.crossingsVisible = false
-    this.crossingFeatures = []
-    this.pinMode = false
     this.streetViewPickMode = false
     this.streetViewPanelEl = null
     this.streetViewPanorama = null
     this.streetViewMarker = null
     this.streetViewRequest = 0
-    this.nearbyPins = []
-    this.nearbyPinGroup = null
-    this.exploreRelax = false
-    this.relaxHopTimer = null
     this.rideTracker = null
     this.groupView = false
     this._groupViewAt = 0
@@ -496,11 +523,12 @@ export default class extends Controller {
     this.bulkLayerLoadActive = false
     this.viewRegion = this.readViewRegion()
     this.regionSwitching = false
+    this.syncRegionChips()
     this.alertBannerEl = null
     this.exploreToolsEl = null
     this.stationBoardEl = null
-    this.nearbyPanelEl = null
-    this.explorePanelEl = null
+    this.youbikeSearchTimer = null
+    this.youbikeSearchAbort = null
     this.dismissedAlertIds = new Set()
     this.setLayerControlsDisabled(true)
     this.syncMobileSidebarAria(false)
@@ -534,6 +562,11 @@ export default class extends Controller {
       this.map.getContainer().removeEventListener("click", this.onStationCanvasClick, true)
     }
     if (this.routeArrivalsTimer) clearInterval(this.routeArrivalsTimer)
+    this.stopRouteDrawing({ cancel: true })
+    this.youbike?.destroy()
+    this.youbike = null
+    this.traffic?.destroy()
+    this.traffic = null
     if (this.onVisibilityChange) document.removeEventListener("visibilitychange", this.onVisibilityChange)
     if (this.onSplitResize) window.removeEventListener("map-split:resize", this.onSplitResize)
     if (this.resizeHandler) window.removeEventListener("resize", this.resizeHandler)
@@ -545,6 +578,7 @@ export default class extends Controller {
     if (this.map && this.refreshBusArrowsOnZoom) {
       this.map.off("zoomend", this.refreshBusArrowsOnZoom)
     }
+    if (this.map && this.syncStationMarkerZoom) this.map.off("zoomend", this.syncStationMarkerZoom)
     if (this.map && this.refreshStationLabelsOnView) {
       this.map.off("zoomend", this.refreshStationLabelsOnView)
       this.map.off("moveend", this.refreshStationLabelsOnView)
@@ -569,7 +603,13 @@ export default class extends Controller {
     this.stopSearchAbort?.abort()
     this.itineraryAbort?.abort()
     if (this.itinerarySuggestTimer) clearTimeout(this.itinerarySuggestTimer)
-    if (this.map && this._onItineraryMapClick) this.map.off("click", this._onItineraryMapClick)
+    this.endItineraryMapPick({ silent: true })
+    this.stopItineraryStopDrag()
+    if (this.onCameraMoveEnd) this.map?.off("moveend", this.onCameraMoveEnd)
+    clearTimeout(this.cameraPersistTimer)
+    if (this.onTurboBeforeVisit) document.removeEventListener("turbo:before-visit", this.onTurboBeforeVisit)
+    if (this.onItineraryStopZoom) this.map?.off("zoomend", this.onItineraryStopZoom)
+    this.onItineraryStopZoom = null
     this.itineraryLayer?.remove()
     this.stopVehicleAnimationLoop()
     this.stopFollowingVehicle({ silent: true })
@@ -577,23 +617,14 @@ export default class extends Controller {
     this.vehicleCanvas = null
     if (this.alertRefreshTimer) clearInterval(this.alertRefreshTimer)
     this.alertRefreshTimer = null
-    if (this.relaxHopTimer) clearTimeout(this.relaxHopTimer)
-    this.relaxHopTimer = null
     this.rideTracker = null
-    document.body.classList.remove("map-relax-night")
     this.alertBannerEl?.remove()
     this.exploreToolsEl?.remove()
     this.stationBoardEl?.remove()
-    this.nearbyPanelEl?.remove()
-    this.explorePanelEl?.remove()
     this.closeStreetView({ silent: true })
+    this.setStreetViewPickMode(false)
     this.streetViewPanelEl?.remove()
     this.streetViewPanelEl = null
-    if (this.map && this._onStreetViewPickClick) {
-      this.map.off("click", this._onStreetViewPickClick)
-      this._onStreetViewPickClick = null
-    }
-    this.map?.getContainer()?.classList.remove("map--street-view-pick")
     if (this.shareTimer) clearTimeout(this.shareTimer)
     this.cancelBusLayerLoadQueue()
     this.busLoadPumping = false
@@ -616,8 +647,14 @@ export default class extends Controller {
     document.body.classList.remove("overflow-hidden")
     this.themeObserver?.disconnect()
     this.themeObserver = null
-    // Capture camera before the map is torn down so a hard refresh can restore it.
+    if (this.onPersistBeforeReload) {
+      window.removeEventListener("map:persist-before-reload", this.onPersistBeforeReload)
+      this.onPersistBeforeReload = null
+    }
+    // Capture camera / layers before the map is torn down so a hard refresh
+    // (or locale toggle reload) can restore them.
     this.persistMapCamera()
+    this.persistLayerState()
     this.map?.remove()
     this.map = null
     this.mapReady = false
@@ -694,13 +731,23 @@ export default class extends Controller {
   }
 
   routeDisplayName(route) {
-    const name = this.localizedName(route?.name, route?.name_en || route?.nameEn)
-    if (route?.city_id !== "Taoyuan") return name
+    let name = this.localizedName(route?.name, route?.name_en || route?.nameEn)
 
-    const note = this.taoyuanTrunkName(route?.ref)
-    if (!note || String(name || "").includes(note)) return name
-    const base = name || route.ref || ""
-    return base ? `${base}（${note}）` : note
+    if (route?.city_id === "Taoyuan") {
+      const note = this.taoyuanTrunkName(route?.ref)
+      if (note && !String(name || "").includes(note)) {
+        const base = name || route.ref || ""
+        name = base ? `${base}（${note}）` : note
+      }
+    }
+
+    const trunkNote = this.taipeiTrunkFormerNote(route?.ref)
+    if (trunkNote && !String(name || "").includes(trunkNote)) {
+      const base = name || route.ref || ""
+      name = base ? `${base}（${trunkNote}）` : trunkNote
+    }
+
+    return name
   }
 
   taoyuanTrunkName(ref) {
@@ -715,6 +762,17 @@ export default class extends Controller {
     const base = text.match(/^\d+/)?.[0]
     if (!base || base === text) return ""
     return names[base] || ""
+  }
+
+  taipeiTrunkFormerNote(ref) {
+    const payload = this.hasTaipeiTrunkFormerValue ? this.taipeiTrunkFormerValue : null
+    const formerMap = payload?.former
+    if (!formerMap) return ""
+
+    const text = String(ref || "").replace(/（[^）]*）|\([^)]*\)$/u, "").trim()
+    const former = formerMap[text]
+    if (!former) return ""
+    return /^\d+$/.test(former) ? `原${former}路` : `原${former}`
   }
 
   featureDisplayName(feature) {
@@ -859,21 +917,26 @@ export default class extends Controller {
     this.vehicleCanvas = new VehicleCanvasLayer()
     this.vehicleCanvas.addTo(this.map)
     this.vehicleCanvas.onSelect = (entry) => this.handleCanvasVehicleSelect(entry)
-    this.crossingGroup = L.layerGroup()
-    this.nearbyPinGroup = L.layerGroup().addTo(this.map)
     this.pendingShare = this.readShareParams()
     this.mergeStoredCameraIntoShare()
+    this.mergeStoredLayerStateIntoShare()
     this.transportMode = this.initialTransportMode()
     this.ensureExploreUi()
-    this.restoreRelaxMode()
-    this.loadStoredPins()
+    this.youbike = new YoubikeLayer(this.map, { url: this.youbikeUrlValue, labels: this.youbikeLabelsValue })
+    this.youbike.attach()
+    this.bindYoubikeSidebar()
+    this.initTrafficLayer()
     this.loadAlerts()
     this.alertRefreshTimer = setInterval(() => {
       if (!document.hidden) this.loadAlerts()
     }, ALERT_REFRESH_MS)
     this.onVisibilityChange = () => this.handleVisibilityChange()
     document.addEventListener("visibilitychange", this.onVisibilityChange)
-    this.loadCrossings()
+    this.onPersistBeforeReload = () => {
+      this.persistMapCamera()
+      this.persistLayerState()
+    }
+    window.addEventListener("map:persist-before-reload", this.onPersistBeforeReload)
 
     this.ensureAllLayerGroups()
 
@@ -886,6 +949,15 @@ export default class extends Controller {
     } else {
       this.fitRegionBounds({ animate: false })
     }
+    // Switching pages (規劃 / 查詢 / 各交通分頁) must not move the map: remember
+    // the camera as it changes and again right before Turbo leaves the page.
+    this.onCameraMoveEnd = () => {
+      clearTimeout(this.cameraPersistTimer)
+      this.cameraPersistTimer = setTimeout(() => this.persistMapCamera(), 250)
+    }
+    this.map.on("moveend", this.onCameraMoveEnd)
+    this.onTurboBeforeVisit = () => this.persistMapCamera()
+    document.addEventListener("turbo:before-visit", this.onTurboBeforeVisit)
     this.map.zoomControl.setPosition("topright")
     this.parallelTracksActive = (this.map.getZoom() ?? 12) >= PARALLEL_TRACK_MIN_ZOOM
     this.busBandsActive = (this.map.getZoom() ?? 12) >= BUS_BAND_MIN_ZOOM
@@ -903,6 +975,9 @@ export default class extends Controller {
       this.redrawVehicleCanvas()
       this.scheduleShareUrlUpdate()
     }
+    this.syncStationMarkerZoom = () => this.syncStationMarkerVisibility()
+    this.map.on("zoomend", this.syncStationMarkerZoom)
+    this.syncStationMarkerVisibility()
     this.map.on("zoomend", this.refreshParallelTracksOnZoom)
     this.map.on("zoomend", this.refreshBusArrowsOnZoom)
     this.map.on("zoomend", this.refreshStationLabelsOnView)
@@ -957,6 +1032,7 @@ export default class extends Controller {
       // Unlock UI before vehicle/schedule fetches. Waiting on /api/schedules
       // kept every checkbox and route control dead for tens of seconds.
       this.completeBoot()
+      await this.restoreSelectedRouteAfterBoot()
       this.openPlanSidebarIfNeeded()
       this.schedulePrefetchNeighborRegions()
       this.scheduleShareUrlUpdate()
@@ -984,6 +1060,8 @@ export default class extends Controller {
     if (new URLSearchParams(window.location.search).get("route")) return true
     if (this.pendingShare?.routes?.length) return true
     if (this.pendingShare?.busGroups?.length) return true
+    // Ferry / flight auto-draw every line; keep the veil up until they land.
+    if (this.transportMode === "ferry" || this.transportMode === "flight") return true
     return false
   }
 
@@ -1008,10 +1086,25 @@ export default class extends Controller {
 
   // First dashboard visit: keep the map empty. Rail and bus layers stay cold
   // until the user toggles them (or a share / ?route= deep link asks for some).
+  // Ferry / flight always open their full catalog — one chip click is enough.
   async ensureInitialRouteLayers() {
     if (this.initialRouteIdValue) return false
 
     if (this.visibleRouteLayerIds().length > 0) return false
+
+    if (this.transportMode === "ferry" || this.transportMode === "flight") {
+      this.syncTransportModeChrome()
+      this.filterLayers()
+      const routeIds = this.routeIdsForSystem(this.transportMode)
+      if (routeIds.length && this.mapReady) {
+        await this.setRouteLayersVisible(routeIds, true, {
+          fitBounds: !this.cameraFromSession,
+          quietBoot: true,
+          afterSync: () => this.syncAllTransitCheckboxes()
+        })
+      }
+      return false
+    }
 
     if (this.pendingShare?.routes?.length || this.pendingShare?.busGroups?.length) {
       await this.ensureBusManifest()
@@ -1040,11 +1133,56 @@ export default class extends Controller {
       this.filterLayers()
     }
 
+    if (this.transportMode === "bike") {
+      this.syncTransportModeChrome()
+      this.filterLayers()
+      this.activateBikeMode()
+    }
+
     return false
   }
 
   routeIsBus(routeId) {
     return Boolean(this.findRoute(routeId)?.city_id)
+  }
+
+  routeIsFlight(routeId) {
+    return this.routeTransportMode(routeId) === "flight"
+  }
+
+  routeIsFerry(routeId) {
+    return this.routeTransportMode(routeId) === "ferry"
+  }
+
+  isAirportFeature(feature) {
+    return feature?.properties?.feature_type === "airport"
+  }
+
+  routeTransportMode(routeId) {
+    const route = this.findRoute(routeId)
+    if (!route) return "rail"
+    if (route.city_id) return "bus"
+    const systemId = route.system_id || this.systemIdForRoute(routeId)
+    if (systemId === "ferry") return "ferry"
+    if (systemId === "flight") return "flight"
+    return "rail"
+  }
+
+  transportModeForCategory(category) {
+    if (category === "bus") return "bus"
+    if (category === "ferry") return "ferry"
+    if (category === "flight") return "flight"
+    if (category === "bike") return "bike"
+    return "rail"
+  }
+
+  systemIdForRoute(routeId) {
+    const manifest = this.routesManifest || {}
+    for (const [ systemId, routes ] of Object.entries(manifest)) {
+      if (systemId === "bus") continue
+      if (Array.isArray(routes) && routes.some((route) => route?.id === routeId)) return systemId
+    }
+    return null
   }
 
   initialTransportMode() {
@@ -1056,10 +1194,13 @@ export default class extends Controller {
     }
 
     const routeId = this.initialRouteIdValue || new URLSearchParams(window.location.search).get("route")
-    if (routeId && this.findRoute(routeId)?.city_id) return "bus"
+    if (routeId) return this.routeTransportMode(routeId)
 
     const shareRoutes = this.pendingShare?.routes || []
-    if (shareRoutes.length > 0 && shareRoutes.every((id) => this.findRoute(id)?.city_id)) return "bus"
+    if (shareRoutes.length > 0) {
+      const modes = new Set(shareRoutes.map((id) => this.routeTransportMode(id)))
+      if (modes.size === 1) return [ ...modes ][0]
+    }
     if (this.pendingShare?.busGroups?.length) return "bus"
 
     return "rail"
@@ -1074,12 +1215,19 @@ export default class extends Controller {
   transportModeFromPath() {
     const path = window.location.pathname.replace(/\/+$/, "") || "/"
     if (path === "/bus") return "bus"
+    if (path === "/ferry") return "ferry"
+    if (path === "/flight") return "flight"
+    if (path === "/bike") return "bike"
     if (path === "/" || path === "/rail") return "rail"
     return null
   }
 
   transportModePath(mode = this.transportMode) {
-    return mode === "bus" ? "/bus" : "/"
+    if (mode === "bus") return "/bus"
+    if (mode === "ferry") return "/ferry"
+    if (mode === "flight") return "/flight"
+    if (mode === "bike") return "/bike"
+    return "/"
   }
 
   syncTransportModePath(mode = this.transportMode) {
@@ -1120,33 +1268,52 @@ export default class extends Controller {
     this.syncTransportModeChrome()
 
     try {
+      if (mode !== "bike" && this.youbike) {
+        this.youbike.setRegionFilter(null)
+        this.youbike.setEnabled(false)
+      }
+
       if (mode === "bus") {
         await this.ensureBusManifest()
         this.visibleRouteLayerIds()
-          .filter((routeId) => !this.routeIsBus(routeId))
+          .filter((routeId) => this.routeTransportMode(routeId) !== "bus")
           .forEach((routeId) => this.hideLayerWithCheckbox(routeId))
         this.activeCategory = "bus"
         this.filterLayers()
-        this.syncAllTransitCheckboxes()
-        this.updateOutOfStationTransfers()
-        this.updateMetroDepots()
-        this.updateBusDepots()
-        this.scheduleVehicleRefresh()
+      } else if (mode === "ferry" || mode === "flight") {
+        this.visibleRouteLayerIds()
+          .filter((routeId) => this.routeTransportMode(routeId) !== mode)
+          .forEach((routeId) => this.hideLayerWithCheckbox(routeId))
+        this.activeCategory = mode
+        this.filterLayers()
+        const routeIds = this.routeIdsForSystem(mode)
+        if (routeIds.length && this.mapReady) {
+          await this.setRouteLayersVisible(routeIds, true, {
+            fitBounds: !this.cameraFromSession,
+            quietBoot: true,
+            afterSync: () => this.syncAllTransitCheckboxes()
+          })
+        }
+      } else if (mode === "bike") {
+        this.visibleRouteLayerIds().forEach((routeId) => this.hideLayerWithCheckbox(routeId))
+        this.activeCategory = "bike"
+        this.filterLayers()
+        this.activateBikeMode()
       } else {
         this.visibleRouteLayerIds()
-          .filter((routeId) => this.routeIsBus(routeId))
+          .filter((routeId) => this.routeTransportMode(routeId) !== "rail")
           .forEach((routeId) => this.hideLayerWithCheckbox(routeId))
         this.initializeCategoryFilter()
         this.filterLayers()
         if (loadRail && this.mapReady && this.autoDefaultLayersValue && !this.initialRouteIdValue) {
           await this.bootSystemsSequentially()
         }
-        this.syncAllTransitCheckboxes()
-        this.updateOutOfStationTransfers()
-        this.updateMetroDepots()
-        this.updateBusDepots()
-        this.scheduleVehicleRefresh()
       }
+      this.syncAllTransitCheckboxes()
+      this.updateOutOfStationTransfers()
+      this.updateMetroDepots()
+      this.updateBusDepots()
+      this.scheduleVehicleRefresh()
     } finally {
       this.transportModeSwitching = false
       this.syncTransportModeChrome()
@@ -1169,26 +1336,120 @@ export default class extends Controller {
     }
 
     if (this.hasRailCategoryChipsTarget) {
-      this.railCategoryChipsTarget.classList.toggle("hidden", this.transportMode === "bus")
+      this.railCategoryChipsTarget.classList.toggle("hidden", this.transportMode !== "rail")
     }
 
     if (this.hasBusFiltersTarget) {
       this.busFiltersTarget.classList.toggle("hidden", this.transportMode !== "bus")
     }
 
-    if (this.hasSearchHintTarget) {
-      const hint = this.transportMode === "bus"
-        ? this.searchHintTarget.dataset.busHint
-        : this.searchHintTarget.dataset.railHint
-      if (hint) this.searchHintTarget.textContent = hint
-    }
-
     if (this.hasLayerSearchInputTarget) {
-      const placeholder = this.transportMode === "bus"
-        ? this.layerSearchInputTarget.dataset.busPlaceholder
-        : this.layerSearchInputTarget.dataset.railPlaceholder
+      const placeholder = this.layerSearchInputTarget.dataset[`${this.transportMode}Placeholder`] ||
+        this.layerSearchInputTarget.dataset.railPlaceholder
       if (placeholder) this.layerSearchInputTarget.placeholder = placeholder
     }
+
+  }
+
+  bindYoubikeSidebar() {
+    if (!this.youbike) return
+    this.youbike.bindSidebar({
+      statusEl: this.hasYoubikeStatusTarget ? this.youbikeStatusTarget : null,
+      displayChips: this.hasYoubikeDisplayChipTarget ? this.youbikeDisplayChipTargets : []
+    })
+  }
+
+  changeYoubikeDisplay(event) {
+    const mode = event.currentTarget?.dataset?.youbikeDisplay
+    this.youbike?.setDisplayMode(mode)
+  }
+
+  // Bike station name search: the API looks across all feeds, then flies there.
+  searchYoubikeStations(event) {
+    if (this.youbikeSearchTimer) clearTimeout(this.youbikeSearchTimer)
+    const query = String(event?.currentTarget?.value || "").trim()
+    if (!query) {
+      this.youbikeSearchAbort?.abort()
+      this.renderYoubikeSearchResults([])
+      return
+    }
+    this.youbikeSearchTimer = setTimeout(() => this.runYoubikeSearch(query), 250)
+  }
+
+  async runYoubikeSearch(query) {
+    if (!this.youbike) return
+    this.youbikeSearchAbort?.abort()
+    const abort = new AbortController()
+    this.youbikeSearchAbort = abort
+    this.renderYoubikeSearchStatus(this.youbikeLabelsValue?.search_loading || "…")
+    try {
+      const stations = await this.youbike.searchStations(query, { signal: abort.signal })
+      if (abort.signal.aborted) return
+      this.renderYoubikeSearchResults(stations)
+    } catch (error) {
+      if (error?.name === "AbortError") return
+      this.renderYoubikeSearchStatus(this.youbikeLabelsValue?.search_error || "")
+    }
+  }
+
+  renderYoubikeSearchStatus(text) {
+    if (!this.hasYoubikeSearchResultsTarget) return
+    const list = this.youbikeSearchResultsTarget
+    list.replaceChildren()
+    if (!text) return
+    const item = document.createElement("li")
+    item.className = "youbike-search-results__status"
+    item.textContent = text
+    list.append(item)
+  }
+
+  renderYoubikeSearchResults(stations) {
+    if (!this.hasYoubikeSearchResultsTarget) return
+    const list = this.youbikeSearchResultsTarget
+    list.replaceChildren()
+    if (!stations?.length) {
+      const query = this.hasYoubikeSearchInputTarget ? String(this.youbikeSearchInputTarget.value || "").trim() : ""
+      if (!query) return
+      const item = document.createElement("li")
+      item.className = "youbike-search-results__status"
+      item.textContent = this.youbikeLabelsValue?.search_no_results || ""
+      list.append(item)
+      return
+    }
+    stations.forEach((station) => {
+      const item = document.createElement("li")
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "youbike-search-results__item"
+      const name = document.createElement("span")
+      name.className = "youbike-search-results__name"
+      name.textContent = station.name || ""
+      const meta = document.createElement("span")
+      meta.className = "youbike-search-results__meta"
+      const bikes = Number.isFinite(Number(station.bikes)) ? Number(station.bikes) : ""
+      const docks = Number.isFinite(Number(station.docks)) ? Number(station.docks) : ""
+      const labels = this.youbikeLabelsValue || {}
+      meta.textContent = [
+        labels.rent && bikes !== "" ? `${labels.rent} ${bikes}` : "",
+        labels.return && docks !== "" ? `${labels.return} ${docks}` : "",
+        station.district || ""
+      ].filter(Boolean).join(" · ")
+      button.append(name, meta)
+      button.addEventListener("click", () => {
+        if (this.element.classList.contains("map-split-layout--layers-open")) this.closeMobileLayers()
+        this.youbike?.focusStation(station)
+      })
+      item.append(button)
+      list.append(item)
+    })
+  }
+
+  activateBikeMode() {
+    if (!this.youbike) return
+    this.bindYoubikeSidebar()
+    this.youbike.setRegionFilter(null)
+    this.invalidateMapSize()
+    this.youbike.setEnabled(true)
   }
 
   async bootSystemsSequentially() {
@@ -1229,13 +1490,13 @@ export default class extends Controller {
       "new_taipei_metro",
       "taichung_metro",
       "kaohsiung_metro",
-      "sugar_railway",
-      "ferry"
+      "sugar_railway"
     ]
     const allowed = new Set(this.routeIdsForViewRegion(this.viewRegion))
     const specs = []
     const used = new Set()
     const push = (systemId) => {
+      if (systemId === "bus" || systemId === "ferry" || systemId === "flight") return
       const routeIds = this.routeIdsForSystem(systemId).filter((routeId) => allowed.has(routeId))
       if (!routeIds.length || used.has(systemId)) return
       used.add(systemId)
@@ -1243,10 +1504,7 @@ export default class extends Controller {
     }
 
     preferred.forEach(push)
-    Object.keys(this.routesManifest || {}).forEach((systemId) => {
-      if (systemId === "bus") return
-      push(systemId)
-    })
+    Object.keys(this.routesManifest || {}).forEach((systemId) => push(systemId))
     return specs
   }
 
@@ -1288,6 +1546,8 @@ export default class extends Controller {
         lng,
         z: Number.isFinite(z) ? z : null
       }
+      // Coming from another page of the app: keep the view, don't re-fit it.
+      this.cameraFromSession = true
     } catch (_error) {
       // ignore storage
     }
@@ -1330,18 +1590,42 @@ export default class extends Controller {
     return Array.from(new Set(ids))
   }
 
+  syncRegionChips() {
+    if (!this.hasRegionChipTarget) return
+
+    this.regionChipTargets.forEach((chip) => {
+      const active = chip.dataset.regionId === this.viewRegion
+      chip.setAttribute("aria-pressed", active ? "true" : "false")
+      chip.classList.toggle("time-scrubber__btn--active", active)
+      chip.disabled = this.regionSwitching
+    })
+  }
+
+  async selectViewRegion(event) {
+    const regionId = event.currentTarget?.dataset?.regionId
+    if (!VIEW_REGION_IDS.includes(regionId)) return
+    if (regionId === this.viewRegion) {
+      this.fitRegionBounds()
+      return
+    }
+
+    await this.applyViewRegion(regionId, { persist: true })
+  }
+
   async applyViewRegion(regionId, { persist = false } = {}) {
     if (!VIEW_REGION_IDS.includes(regionId) || this.regionSwitching) return
 
     this.viewRegion = regionId
     if (persist) this.persistViewRegion(regionId)
+    this.syncRegionChips()
     this.fitRegionBounds()
 
     if (!this.mapReady || !this.autoDefaultLayersValue) return
     if (this.initialRouteIdValue) return
-    if (this.transportMode === "bus") return
+    if (this.transportMode !== "rail") return
 
     this.regionSwitching = true
+    this.syncRegionChips()
     const keep = new Set(this.routeIdsForViewRegion(regionId))
     this.visibleRouteLayerIds().forEach((routeId) => {
       if (!keep.has(routeId)) this.hideLayerWithCheckbox(routeId)
@@ -1353,6 +1637,7 @@ export default class extends Controller {
       this.schedulePrefetchNeighborRegions()
     } finally {
       this.regionSwitching = false
+      this.syncRegionChips()
     }
   }
 
@@ -1473,10 +1758,9 @@ export default class extends Controller {
 
     if (!this.findRoute(routeId)) await this.ensureBusManifest()
 
-    if (this.routeIsBus(routeId) && this.transportMode !== "bus") {
-      await this.applyTransportMode("bus", { persist: true, loadRail: false })
-    } else if (!this.routeIsBus(routeId) && this.transportMode !== "rail") {
-      await this.applyTransportMode("rail", { persist: true, loadRail: false })
+    const routeMode = this.routeTransportMode(routeId)
+    if (routeMode !== this.transportMode) {
+      await this.applyTransportMode(routeMode, { persist: true, loadRail: false })
     }
 
     this.selectedRouteId = routeId
@@ -1587,7 +1871,18 @@ export default class extends Controller {
       if (!Array.isArray(routes)) continue
 
       routes.forEach((route) => {
-        if (!route?.id || byId.has(route.id)) return
+        if (!route?.id) return
+
+        const existing = byId.get(route.id)
+        // Prefer the bus-catalog row when the same id appears twice.
+        if (existing) {
+          if (existing.city_id || !route.city_id) return
+          const priorRef = existing.ref
+          if (priorRef != null && byRef.has(priorRef)) {
+            byRef.set(priorRef, byRef.get(priorRef).filter((row) => row.id !== route.id))
+          }
+        }
+
         if (!route.system_id) route.system_id = systemId
         byId.set(route.id, route)
         if (route.ref == null) return
@@ -1865,16 +2160,21 @@ export default class extends Controller {
   }
 
   openMobileLayers() {
+    if (!this.hasLayersSidebarTarget) return
+    // Clear any leftover drag offset first so the CSS slide-up can run from bottom.
+    this.resetMobileSheetOffset()
+    // Force a layout pass so the closed translateY baseline is applied before opening.
+    void this.layersSidebarTarget.offsetHeight
     this.element.classList.add("map-split-layout--layers-open")
     document.body.classList.add("overflow-hidden")
     this.syncMobileSidebarAria(true)
-    this.resetMobileSheetOffset()
     this.invalidateMapSize()
     if (this.hasLayerSearchInputTarget) this.layerSearchInputTarget.focus()
-    else if (this.hasItineraryOriginTarget) this.itineraryOriginTarget.focus()
+    else if (this.itineraryOriginInput()) this.itineraryOriginInput().focus()
   }
 
   closeMobileLayers() {
+    if (!this.hasLayersSidebarTarget) return
     this.element.classList.remove("map-split-layout--layers-open")
     document.body.classList.remove("overflow-hidden")
     this.syncMobileSidebarAria(false)
@@ -1939,6 +2239,254 @@ export default class extends Controller {
     trigger?.click()
   }
 
+  // Freehand "draw the correct route" mode used by the problem-report form.
+  // strokes: array of [[lng, lat], ...]; onDone(strokes) / onCancel() callbacks.
+  startRouteDrawing({ strokes = [], onDone, onCancel } = {}) {
+    if (!this.map) return
+    this.stopRouteDrawing({ cancel: true })
+
+    const container = this.map.getContainer()
+    const state = {
+      container,
+      onDone,
+      onCancel,
+      mode: "pen",
+      strokes: strokes.map((stroke) => stroke.map((pt) => [pt[0], pt[1]])),
+      active: null,
+      pointerId: null,
+      lastPoint: null,
+      layer: L.layerGroup().addTo(this.map),
+      saved: {
+        touchAction: container.style.touchAction,
+        dragging: this.map.dragging.enabled(),
+        touchZoom: this.map.touchZoom.enabled(),
+        doubleClickZoom: this.map.doubleClickZoom.enabled(),
+        boxZoom: this.map.boxZoom.enabled()
+      }
+    }
+    this.routeDraw = state
+
+    const insideUi = (target) => !!target?.closest?.(".map-draw-bar, .leaflet-control")
+    const insideMap = (target) => container.contains(target)
+
+    state.onPointerDown = (event) => {
+      if (state.mode !== "pen" || !insideMap(event.target) || insideUi(event.target)) return
+      if (event.pointerType === "mouse" && event.button !== 0) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      state.pointerId = event.pointerId
+      const latlng = this.map.mouseEventToLatLng(event)
+      state.active = [[latlng.lng, latlng.lat]]
+      state.lastPoint = this.map.mouseEventToContainerPoint(event)
+      this.renderRouteDraw()
+    }
+    state.onPointerMove = (event) => {
+      if (!state.active || event.pointerId !== state.pointerId) return
+      event.preventDefault()
+      const point = this.map.mouseEventToContainerPoint(event)
+      if (state.lastPoint && point.distanceTo(state.lastPoint) < 3) return
+      const latlng = this.map.mouseEventToLatLng(event)
+      state.active.push([latlng.lng, latlng.lat])
+      state.lastPoint = point
+      this.renderRouteDraw()
+    }
+    state.onPointerUp = (event) => {
+      if (!state.active || event.pointerId !== state.pointerId) return
+      if (state.active.length >= 2) state.strokes.push(state.active)
+      state.active = null
+      state.pointerId = null
+      state.lastPoint = null
+      this.renderRouteDraw()
+    }
+    // Swallow the click that follows a stroke so map layers don't react to it.
+    state.onClick = (event) => {
+      if (!insideMap(event.target) || insideUi(event.target)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+
+    document.addEventListener("pointerdown", state.onPointerDown, true)
+    document.addEventListener("pointermove", state.onPointerMove, true)
+    document.addEventListener("pointerup", state.onPointerUp, true)
+    document.addEventListener("pointercancel", state.onPointerUp, true)
+    document.addEventListener("click", state.onClick, true)
+    document.addEventListener("dblclick", state.onClick, true)
+
+    state.bar = this.buildRouteDrawBar()
+    container.appendChild(state.bar)
+    container.classList.add("map--route-draw")
+    this.setRouteDrawMode("pen")
+    this.renderRouteDraw()
+
+    // Zoom to the existing drawing so the user lands where they left off.
+    const existing = state.strokes.flat().map(([lng, lat]) => [lat, lng])
+    if (existing.length >= 2) this.map.fitBounds(L.latLngBounds(existing), { padding: [60, 60], maxZoom: 18 })
+  }
+
+  buildRouteDrawBar() {
+    const bar = document.createElement("div")
+    bar.className = "map-draw-bar"
+    const hint = document.createElement("p")
+    hint.className = "map-draw-bar__hint"
+    hint.textContent = this.t("route_draw.hint")
+    const row = document.createElement("div")
+    row.className = "map-draw-bar__row"
+
+    const addButton = (key, className, handler) => {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = `map-draw-bar__btn ${className || ""}`.trim()
+      button.dataset.drawAction = key
+      button.textContent = this.t(`route_draw.${key}`)
+      button.addEventListener("click", (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        handler()
+      })
+      row.appendChild(button)
+      return button
+    }
+
+    addButton("pen", "", () => this.setRouteDrawMode("pen"))
+    addButton("pan", "", () => this.setRouteDrawMode("pan"))
+    addButton("undo", "", () => {
+      this.routeDraw?.strokes.pop()
+      this.renderRouteDraw()
+    })
+    addButton("clear", "", () => {
+      if (!this.routeDraw) return
+      this.routeDraw.strokes = []
+      this.renderRouteDraw()
+    })
+    addButton("cancel", "", () => this.stopRouteDrawing({ cancel: true }))
+    addButton("done", "map-draw-bar__btn--primary", () => this.stopRouteDrawing({ cancel: false }))
+
+    bar.append(hint, row)
+    L.DomEvent.disableClickPropagation(bar)
+    L.DomEvent.disableScrollPropagation(bar)
+    return bar
+  }
+
+  setRouteDrawMode(mode) {
+    const state = this.routeDraw
+    if (!state) return
+    state.mode = mode
+    const pen = mode === "pen"
+    state.container.style.touchAction = pen ? "none" : state.saved.touchAction
+    state.container.classList.toggle("map--route-draw-pen", pen)
+    const toggle = (handler, enabled) => (enabled ? handler.enable() : handler.disable())
+    toggle(this.map.dragging, !pen && state.saved.dragging)
+    toggle(this.map.touchZoom, !pen && state.saved.touchZoom)
+    toggle(this.map.doubleClickZoom, !pen && state.saved.doubleClickZoom)
+    toggle(this.map.boxZoom, !pen && state.saved.boxZoom)
+    state.bar?.querySelectorAll("[data-draw-action='pen'], [data-draw-action='pan']").forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.drawAction === mode)
+    })
+  }
+
+  renderRouteDraw() {
+    const state = this.routeDraw
+    if (!state) return
+    state.layer.clearLayers()
+    const style = { color: "#e11d48", weight: 5, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }
+    const all = state.active ? [...state.strokes, state.active] : state.strokes
+    all.forEach((stroke) => {
+      L.polyline(stroke.map(([lng, lat]) => [lat, lng]), style).addTo(state.layer)
+    })
+    state.bar?.querySelectorAll("[data-draw-action='undo'], [data-draw-action='clear']").forEach((button) => {
+      button.disabled = state.strokes.length === 0
+    })
+  }
+
+  stopRouteDrawing({ cancel = false } = {}) {
+    const state = this.routeDraw
+    if (!state) return
+    this.routeDraw = null
+
+    document.removeEventListener("pointerdown", state.onPointerDown, true)
+    document.removeEventListener("pointermove", state.onPointerMove, true)
+    document.removeEventListener("pointerup", state.onPointerUp, true)
+    document.removeEventListener("pointercancel", state.onPointerUp, true)
+    // Keep click swallowing alive for one tick so the final tap isn't handled by the map.
+    setTimeout(() => {
+      document.removeEventListener("click", state.onClick, true)
+      document.removeEventListener("dblclick", state.onClick, true)
+    }, 50)
+
+    state.bar?.remove()
+    state.layer.remove()
+    state.container.classList.remove("map--route-draw", "map--route-draw-pen")
+    state.container.style.touchAction = state.saved.touchAction
+    const restore = (handler, enabled) => { if (enabled) handler.enable() }
+    restore(this.map.dragging, state.saved.dragging)
+    restore(this.map.touchZoom, state.saved.touchZoom)
+    restore(this.map.doubleClickZoom, state.saved.doubleClickZoom)
+    restore(this.map.boxZoom, state.saved.boxZoom)
+
+    if (cancel) {
+      state.onCancel?.()
+    } else {
+      state.onDone?.(this.simplifyDrawnStrokes(state.strokes))
+    }
+  }
+
+  // Round to ~1 m and cap total points so the payload stays small.
+  simplifyDrawnStrokes(strokes, maxPoints = 800) {
+    const cleaned = strokes
+      .map((stroke) => stroke.map(([lng, lat]) => [Number(lng.toFixed(5)), Number(lat.toFixed(5))]))
+      .map((stroke) => stroke.filter((pt, i, arr) => i === 0 || pt[0] !== arr[i - 1][0] || pt[1] !== arr[i - 1][1]))
+      .filter((stroke) => stroke.length >= 2)
+    const total = cleaned.reduce((sum, stroke) => sum + stroke.length, 0)
+    if (total <= maxPoints) return cleaned
+
+    const ratio = maxPoints / total
+    return cleaned.map((stroke) => {
+      const target = Math.max(2, Math.floor(stroke.length * ratio))
+      if (stroke.length <= target) return stroke
+      const step = (stroke.length - 1) / (target - 1)
+      return Array.from({ length: target }, (_, i) => stroke[Math.round(i * step)])
+    })
+  }
+
+  openProblemReport(event) {
+    event?.preventDefault()
+    const trigger = this.element.querySelector("#map-problem-report-dialog-root")
+    trigger?.click()
+    // Dialog content is cloned from a <template>; prefill after Stimulus connects.
+    requestAnimationFrame(() => {
+      const form = document.querySelector("[data-controller='ruby-ui--dialog'] [data-controller~='problem-report']")
+      const reportCtrl = form && this.application.getControllerForElementAndIdentifier(form, "problem-report")
+      reportCtrl?.open?.()
+    })
+  }
+
+  openShare(event) {
+    event?.preventDefault()
+    this.writeShareUrl()
+    const trigger = this.element.querySelector("#map-share-dialog-root")
+    if (!trigger) return
+    trigger.click()
+    // Dialog content is cloned from a <template>; fill the URL after Stimulus connects.
+    requestAnimationFrame(() => {
+      const input = document.querySelector("[data-controller='ruby-ui--dialog'] [data-share-url]")
+      if (!input) return
+      const url = this.shareUrl()
+      input.value = url
+      const status = document.querySelector("[data-controller='ruby-ui--dialog'] [data-share-status]")
+      if (status) status.textContent = ""
+      const copyButton = document.querySelector("[data-controller='ruby-ui--dialog'] #map-share-copy")
+      copyButton?.addEventListener("click", () => this.copyShareUrl(url))
+      input.focus()
+      input.select()
+    })
+  }
+
+  shareUrl() {
+    return this.map
+      ? `${window.location.origin}${this.shareUrlPath({ share: true })}`
+      : window.location.href
+  }
+
   selectCategory(event) {
     const button = event.currentTarget
     const category = button.dataset.category
@@ -1994,32 +2542,64 @@ export default class extends Controller {
     if (this.hasLayersPanelTarget) this.syncPanelToggleState(this.layersPanelTarget)
   }
 
-  filterLayers() {
+  filterLayers(event) {
     if (!this.hasLayerSearchInputTarget) return
+    // IME composition (拼音／注音) fires input with intermediate Latin/Zhuyin
+    // that can trip the 2-char floor before a single CJK char commits — skip
+    // until compositionend.
+    if (event?.isComposing) return
 
-    const query = this.normalizeSearchQuery(this.layerSearchInputTarget.value)
-    const hasQuery = query.length > 0
+    const rawQuery = this.normalizeSearchQuery(this.layerSearchInputTarget.value)
+    // Single-character queries match thousands of bus rows and hydrate every
+    // bucket; wait for two graphemes (same floor as stop search for CJK).
+    const hasQuery = this.layerSearchQueryReady(rawQuery)
+    const query = hasQuery ? rawQuery : ""
     const tokens = hasQuery ? query.split(" ").filter(Boolean) : []
     const category = this.activeCategory
     const mode = this.transportMode || "rail"
     const busFilters = mode === "bus" ? this.busFilterState() : {}
     // City alone only hides other city folds; the rest drill into route rows.
     const narrowBusFilter = Boolean(busFilters.operator || busFilters.type || busFilters.color)
+
+    if (this.hasLayerSearchClearTarget) {
+      this.layerSearchClearTarget.classList.toggle(
+        "hidden",
+        this.layerSearchInputTarget.value.length === 0
+      )
+    }
+
+    // Incomplete query (1 grapheme) keeps the same effective filter as empty —
+    // don't re-walk thousands of layer rows / fold groups on every keystroke.
+    const signature = [
+      query,
+      mode,
+      category || "",
+      busFilters.city || "",
+      busFilters.operator || "",
+      busFilters.type || "",
+      busFilters.color || ""
+    ].join("\0")
+    if (signature === this._filterLayersSignature) return
+    this._filterLayersSignature = signature
+
     let visibleItemCount = 0
 
     if (mode === "bus" && (hasQuery || narrowBusFilter)) {
       this.hydrateBusBucketsMatching(tokens, busFilters).then((hydrated) => {
-        if (hydrated > 0) this.filterLayers()
+        if (hydrated > 0) {
+          this._filterLayersSignature = null
+          this.filterLayers()
+        }
       })
     }
 
     this.layerSearchItemTargets.forEach((item) => {
       const text = this.normalizeSearchQuery(item.dataset.searchText || "")
       const itemCategory = item.dataset.category || ""
-      const itemMode = itemCategory === "bus" ? "bus" : "rail"
+      const itemMode = this.transportModeForCategory(itemCategory)
       const modeMatch = itemMode === mode
-      // Within a mode, sub-chips filter further; search stays inside the active mode.
-      const categoryMatch = mode === "bus" || !category || itemCategory === category
+      // Within rail, sub-chips filter further; ferry/flight/bus are single-mode lists.
+      const categoryMatch = mode !== "rail" || !category || itemCategory === category
       const textMatch = !hasQuery || tokens.every((token) => text.includes(token))
       const filterMatch = itemCategory !== "bus" ||
         this.busRouteMatchesFilters(this.findRoute(item.dataset.routeId), busFilters)
@@ -2032,9 +2612,9 @@ export default class extends Controller {
     this.layerSearchGroupTargets.forEach((group) => {
       const groupText = this.normalizeSearchQuery(group.dataset.searchText || "")
       const groupCategory = group.dataset.category || ""
-      const groupMode = groupCategory === "bus" ? "bus" : "rail"
+      const groupMode = this.transportModeForCategory(groupCategory)
       const modeMatch = groupMode === mode
-      const categoryMatch = mode === "bus" || !category || groupCategory === category
+      const categoryMatch = mode !== "rail" || !category || groupCategory === category
       const groupMatch = hasQuery && tokens.every((token) => groupText.includes(token))
       const childMatch = Array.from(
         group.querySelectorAll("[data-map-target=\"layerSearchItem\"]")
@@ -2052,7 +2632,13 @@ export default class extends Controller {
         if (visible && drilling && (groupMatch || childMatch)) {
           this.expandLayerSearchGroup(group)
         } else if (!drilling) {
-          this.collapseLayerSearchGroup(group)
+          // Flight (and ferry, if folded) catalogs are short — keep folds open
+          // so switching to the mode shows routes without a second expand click.
+          if ((mode === "flight" || mode === "ferry") && visible) {
+            this.expandLayerSearchGroup(group)
+          } else {
+            this.collapseLayerSearchGroup(group)
+          }
         }
       }
     })
@@ -2067,10 +2653,6 @@ export default class extends Controller {
       !busCategoryOpen &&
       !(this.stopSearchHitCount > 0) &&
       !stopSearchPending
-
-    if (this.hasLayerSearchClearTarget) {
-      this.layerSearchClearTarget.classList.toggle("hidden", !hasQuery)
-    }
 
     if (this.hasLayerSearchEmptyTarget) {
       this.layerSearchEmptyTarget.classList.toggle("hidden", !showEmpty)
@@ -2119,20 +2701,32 @@ export default class extends Controller {
     if (!route) return false
     if (filters.city && route.city_id !== filters.city) return false
     if (filters.operator && route.operator !== filters.operator && route.operator_2 !== filters.operator) return false
-    if (filters.type && this.busRouteType(route) !== filters.type) return false
+    if (filters.type && !this.busRouteTypes(route).includes(filters.type)) return false
     if (filters.color && this.busRouteColorSeries(route) !== filters.color) return false
     return true
   }
 
   busRouteType(route) {
-    if (route?.city_id === "InterCity") return "intercity"
+    return this.busRouteTypes(route)[0] || "general"
+  }
+
+  // New Taipei cross-district trunks stay 一般路線 and also match 幹線.
+  busRouteTypes(route) {
+    if (route?.city_id === "InterCity") return [ "intercity" ]
 
     const ref = String(route?.ref || route?.name || "")
-    if (ref.includes("幹線")) return "trunk"
-    if (ref.includes("快")) return "express"
-    if (/^小\d|小巴|小黃|小公車/.test(ref)) return "minibus"
-    if (/通勤|接駁|專車|先導/.test(ref)) return "shuttle"
-    return "general"
+    const types = []
+    if (ref.includes("幹線") || this.busNewTaipeiTrunkRoute(ref, route?.city_id)) types.push("trunk")
+    if (ref.includes("快") && !this.busNewTaipeiTrunkRoute(ref, route?.city_id)) types.push("express")
+    if (/^小\d|小巴|小黃|小公車/.test(ref)) types.push("minibus")
+    if (/通勤|接駁|專車|先導/.test(ref) && !this.busNewTaipeiTrunkRoute(ref, route?.city_id)) {
+      types.push("shuttle")
+    }
+    // Numbered / color NT trunks remain browsable as 一般路線 under 一般公車.
+    if (types.length === 0 || this.busNewTaipeiTrunkRoute(ref, route?.city_id)) {
+      if (!types.includes("general")) types.push("general")
+    }
+    return types.length > 0 ? types : [ "general" ]
   }
 
   busRouteColorSeries(route) {
@@ -2149,6 +2743,11 @@ export default class extends Controller {
     this.layerSearchInputTarget.focus()
   }
 
+  layerSearchQueryReady(query) {
+    const compact = String(query || "").trim().toLowerCase().replace(/\s+/g, "").replace(/臺/g, "台")
+    return [ ...compact ].length >= 2
+  }
+
   stopQueryReady(query) {
     const compact = String(query || "").trim().toLowerCase().replace(/\s+/g, "").replace(/臺/g, "台")
     if ([ ...compact ].length < 2) return false
@@ -2159,11 +2758,15 @@ export default class extends Controller {
   scheduleStopSearch() {
     if (!this.hasLayerSearchInputTarget) return
 
+    // Bus stops/places belong to the bus page; every other page only searches
+    // its own routes and content (stations, ports, airports, bike stations).
+    if (this.transportMode !== "bus") {
+      if (this.stopSearchKey || this.stopSearchHitCount) this.clearStopSearch()
+      return
+    }
+
     const query = this.layerSearchInputTarget.value.trim()
-    // GreaterTaipei is a browse fold; the stop index stores Taipei/NewTaipei.
-    // Omit the fold id so the API expands it (or searches all cities).
-    let city = this.transportMode === "bus" ? (this.busFilterState().city || "") : ""
-    if (city === "GreaterTaipei") city = ""
+    const city = this.busFilterState().city || ""
     if (!this.stopQueryReady(query)) {
       this.clearStopSearch()
       return
@@ -2229,6 +2832,7 @@ export default class extends Controller {
       this.stopSearchHitCount = stops.length + places.length
       this.stopSearchSettled = true
       this.renderStopSearchResults(stops, places)
+      this._filterLayersSignature = null
       this.filterLayers()
     } catch (error) {
       if (error?.name === "AbortError") return
@@ -2238,6 +2842,7 @@ export default class extends Controller {
       this.stopSearchHitCount = 0
       this.stopSearchSettled = true
       this.hideStopSearch()
+      this._filterLayersSignature = null
       this.filterLayers()
     }
   }
@@ -2287,7 +2892,7 @@ export default class extends Controller {
     button.append(name)
     const metaText = stop.kind === "place"
       ? (stop.city || "")
-      : [ stop.city, stop.place ].filter(Boolean).join(" · ")
+      : [ stop.area || stop.city, stop.place ].filter(Boolean).join(" · ")
     if (metaText) {
       const meta = document.createElement("span")
       meta.className = "stop-search__meta"
@@ -2323,7 +2928,6 @@ export default class extends Controller {
     const isPlace = stop.kind === "place" || (!stop.group_id && !stop.stop_uid)
 
     if (!isPlace) {
-      if (this.transportMode !== "bus") await this.applyTransportMode("bus")
       this.openSearchedBusStop(stop)
     } else {
       this.clearBusStopGroupHighlight()
@@ -2389,7 +2993,9 @@ export default class extends Controller {
     const routeId = event.params.routeId
     if (!routeId) return
 
-    window.location.assign(`/routes/${encodeURIComponent(routeId)}`)
+    event.preventDefault?.()
+    if (this.element.classList.contains("map-split-layout--layers-open")) this.closeMobileLayers()
+    await this.openRouteDetail(routeId)
   }
 
   syncRouteSelectionUI() {
@@ -2409,13 +3015,29 @@ export default class extends Controller {
     if (!this.hasRouteStopsListTarget) return
 
     const route = this.findRoute(routeId)
+    const flightRoute = this.routeIsFlight(routeId)
+
+    // Flights have no stop list / official route map — open schedule details only.
+    if (flightRoute) {
+      this.openRouteStopsPanel()
+      this.syncRouteInspectorModeLabels(route)
+      if (this.hasRouteStopsTitleTarget) {
+        this.routeStopsTitleTarget.textContent = this.routeDisplayName(route) || ""
+      }
+      if (this.hasRouteStopsMetaTarget) this.routeStopsMetaTarget.textContent = ""
+      if (this.hasRouteStopsListTarget) this.routeStopsListTarget.replaceChildren()
+      if (this.hasRouteStopsEmptyTarget) this.routeStopsEmptyTarget.classList.add("hidden")
+      this.applyRouteViewMode("details")
+      return
+    }
+
     let sections = []
 
     if (this.hasRouteStopsEmptyTarget) this.routeStopsEmptyTarget.classList.add("hidden")
     if (this.hasRouteStopsMetaTarget) {
       this.routeStopsMetaTarget.textContent = this.t("stops.loading")
     }
-    this.showRouteStopsLoading()
+    this.showRouteStopsLoading(routeId)
     this.openRouteStopsPanel()
 
     try {
@@ -2429,12 +3051,14 @@ export default class extends Controller {
     this.applyRouteViewMode(this.routeViewMode || "map")
   }
 
-  showRouteStopsLoading() {
+  showRouteStopsLoading(routeId = this.selectedRouteId) {
     if (!this.hasRouteStopsListTarget) return
 
     const loading = document.createElement("li")
     loading.className = "route-stops__loading px-3 py-6 text-center text-sm text-muted-foreground"
-    loading.textContent = this.t("stops.loading")
+    loading.textContent = this.routeIsFlight(routeId)
+      ? this.t("stops.airport_loading")
+      : this.t("stops.loading")
     this.routeStopsListTarget.replaceChildren(loading)
   }
 
@@ -2459,6 +3083,11 @@ export default class extends Controller {
 
     panel.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return
+      // Street View is a bottom sheet on phones — don't free-drag it.
+      if (
+        panel.classList.contains("map-street-view-panel") &&
+        window.matchMedia("(max-width: 767px)").matches
+      ) return
       const handle = event.target.closest?.(handleSelector)
       if (!handle || !panel.contains(handle)) return
       if (event.target.closest("button, a, input, select, textarea, [role='tab']")) return
@@ -2524,19 +3153,31 @@ export default class extends Controller {
   }
 
   applyRouteViewMode(mode) {
-    const views = this.hasRouteDetailsPanelTarget ? [ "official", "details" ] : [ "official" ]
-    this.routeViewMode = views.includes(mode) ? mode : "map"
+    const flightRoute = this.routeIsFlight(this.selectedRouteId)
+    const views = flightRoute
+      ? [ "details" ]
+      : (this.hasRouteDetailsPanelTarget ? [ "official", "details" ] : [ "official" ])
+    this.routeViewMode = views.includes(mode) ? mode : (flightRoute ? "details" : "map")
     if (this.hasRouteStopsPanelTarget) this.routeStopsPanelTarget.dataset.routeView = this.routeViewMode
     if (this.hasRouteDetailsPanelTarget) {
       const showDetails = this.routeViewMode === "details"
-      if (this.hasRouteStopsListTarget) this.routeStopsListTarget.classList.toggle("hidden", this.routeViewMode !== "map")
+      if (this.hasRouteStopsListTarget) {
+        this.routeStopsListTarget.classList.toggle(
+          "hidden",
+          flightRoute || this.routeViewMode !== "map"
+        )
+      }
       this.routeDetailsPanelTarget.classList.toggle("hidden", !showDetails)
       if (showDetails) this.renderRouteDetailsTab(this.findRoute(this.selectedRouteId))
     }
 
     if (this.hasRouteViewTabTarget) {
       this.routeViewTabTargets.forEach((tab) => {
-        const selected = tab.dataset.view === this.routeViewMode
+        const view = tab.dataset.view
+        const allowed = flightRoute ? view === "details" : true
+        tab.hidden = !allowed
+        tab.classList.toggle("hidden", !allowed)
+        const selected = allowed && view === this.routeViewMode
         tab.setAttribute("aria-selected", selected ? "true" : "false")
         tab.classList.toggle("bg-background", selected)
         tab.classList.toggle("text-foreground", selected)
@@ -2545,10 +3186,10 @@ export default class extends Controller {
       })
     }
 
-    const showOfficial = this.routeViewMode === "official"
-    const showMap = this.routeViewMode === "map"
+    const showOfficial = !flightRoute && this.routeViewMode === "official"
+    const showMap = !flightRoute && this.routeViewMode === "map"
 
-    // Stops stay visible with either map or official schematic.
+    // Stops stay visible with either map or official schematic (not for flights).
     if (this.hasRouteStopsSectionTarget) {
       this.routeStopsSectionTarget.classList.remove("hidden")
       this.routeStopsSectionTarget.classList.add("flex")
@@ -2560,7 +3201,12 @@ export default class extends Controller {
 
     if (this.hasRouteOfficialPanelTarget) {
       const route = this.findRoute(this.selectedRouteId)
-      const canShowOfficial = Boolean(route?.official_map_url) || Boolean(route?.city_id) || this.hasRouteMapSectionTarget
+      const canShowOfficial = !flightRoute && (
+        Boolean(route?.official_map_url) ||
+        Boolean(route?.city_id) ||
+        this.hasRouteMapSectionTarget ||
+        this.routeIsFerry(route?.id)
+      )
       this.routeOfficialPanelTarget.classList.toggle("hidden", !(showOfficial && canShowOfficial))
       this.routeOfficialPanelTarget.classList.toggle("flex", showOfficial && canShowOfficial)
     }
@@ -2583,10 +3229,13 @@ export default class extends Controller {
     const url = route?.official_map_url
     const imageUrl = this.officialMapImageUrl(url)
     const linkUrl = url || null
+    const schematic = !imageUrl && this.routeIsFerry(route?.id)
+      ? this.renderFerryRouteSchematic(route)
+      : false
 
     if (this.hasRouteOfficialLinkTarget) {
-      this.routeOfficialLinkTarget.classList.toggle("hidden", !linkUrl)
-      if (linkUrl) {
+      this.routeOfficialLinkTarget.classList.toggle("hidden", !linkUrl || schematic)
+      if (linkUrl && !schematic) {
         this.routeOfficialLinkTarget.href = linkUrl
       } else {
         this.routeOfficialLinkTarget.removeAttribute("href")
@@ -2603,15 +3252,83 @@ export default class extends Controller {
       }
     }
 
-    if (this.hasRouteOfficialEmptyTarget) {
-      // Show empty hint when we have no displayable image (even if a portal link exists).
-      this.routeOfficialEmptyTarget.classList.toggle("hidden", Boolean(imageUrl))
+    if (this.hasRouteOfficialSchematicTarget) {
+      this.routeOfficialSchematicTarget.classList.toggle("hidden", !schematic)
+      this.routeOfficialSchematicTarget.setAttribute("aria-hidden", schematic ? "false" : "true")
+      if (!schematic) this.routeOfficialSchematicTarget.replaceChildren()
     }
 
-    const source = this.hasRouteOfficialPanelTarget
-      ? this.routeOfficialPanelTarget.querySelector(".route-official-panel__source")
-      : null
-    if (source) source.classList.toggle("hidden", !imageUrl)
+    if (this.hasRouteOfficialEmptyTarget) {
+      // Show empty hint when we have no displayable image or schematic.
+      this.routeOfficialEmptyTarget.classList.toggle("hidden", Boolean(imageUrl || schematic))
+    }
+
+    const source = this.hasRouteOfficialSourceTarget
+      ? this.routeOfficialSourceTarget
+      : this.routeOfficialPanelTarget?.querySelector(".route-official-panel__source")
+    if (source) {
+      source.classList.toggle("hidden", !(imageUrl || schematic))
+      if (schematic) source.textContent = this.t("route.schematic_source")
+      else if (imageUrl) source.textContent = this.t("route.official_map_source") || source.textContent
+    }
+  }
+
+  // Ferry lines rarely publish a TDX-style schematic image. Draw the loaded
+  // track (or fetch it) so the 路線圖 tab shows an actual route diagram.
+  renderFerryRouteSchematic(route) {
+    if (!this.hasRouteOfficialSchematicTarget || !route?.id) return false
+
+    const lines = this.vehicleTracksFor(route.id).filter((line) => Array.isArray(line) && line.length >= 2)
+    if (!lines.length) {
+      // Layer may still be loading; try again once the GeoJSON is cached.
+      const file = route.file || route.url
+      if (!file) return false
+      this.fetchGeoJSON(file).then((data) => {
+        if (this.selectedRouteId !== route.id) return
+        this.cacheRouteTracks(route.id, data)
+        if (this.routeViewMode === "official") this.syncOfficialMap(route)
+      }).catch(() => {})
+      return false
+    }
+
+    // GeoJSON LineString coordinates are [lng, lat].
+    const points = lines.flat()
+    let minLat = Infinity
+    let maxLat = -Infinity
+    let minLng = Infinity
+    let maxLng = -Infinity
+    points.forEach(([ lng, lat ]) => {
+      if (lat < minLat) minLat = lat
+      if (lat > maxLat) maxLat = lat
+      if (lng < minLng) minLng = lng
+      if (lng > maxLng) maxLng = lng
+    })
+    const pad = 0.08
+    const width = Math.max((maxLng - minLng) * (1 + pad * 2), 0.002)
+    const height = Math.max((maxLat - minLat) * (1 + pad * 2), 0.002)
+    const originLng = minLng - width * pad / (1 + pad * 2)
+    const originLat = maxLat + height * pad / (1 + pad * 2)
+    const vbW = 320
+    const vbH = Math.round(Math.min(280, Math.max(140, vbW * (height / width))))
+    const project = ([ lng, lat ]) => {
+      const x = ((lng - originLng) / width) * vbW
+      const y = ((originLat - lat) / height) * vbH
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    }
+    const color = route.color || "#0891b2"
+    const paths = lines.map((line) => {
+      const d = line.map((point, index) => `${index === 0 ? "M" : "L"}${project(point)}`).join(" ")
+      return `<path d="${d}" fill="none" stroke="${this.escapeHtml(color)}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`
+    }).join("")
+    const ends = lines.flatMap((line) => [ line[0], line[line.length - 1] ])
+    const dots = ends.map((point) => {
+      const [ x, y ] = project(point).split(",")
+      return `<circle cx="${x}" cy="${y}" r="4.5" fill="#fff" stroke="${this.escapeHtml(color)}" stroke-width="2"/>`
+    }).join("")
+
+    this.routeOfficialSchematicTarget.innerHTML =
+      `<svg viewBox="0 0 ${vbW} ${vbH}" class="route-official-panel__schematic-svg" role="img" aria-label="${this.escapeHtml(this.routeDisplayName(route) || "")}">${paths}${dots}</svg>`
+    return true
   }
 
   // Only feed <img> with direct image endpoints — HTML portals (MapOverview etc.) never render.
@@ -2885,6 +3602,7 @@ export default class extends Controller {
   stationRefMatchesRoute(stationRef, routeRef, routeId) {
     if (!stationRef) return false
     if (this.findRoute(routeId)?.city_id) return true
+    if (this.routeIsFlight(routeId) || this.routeIsFerry(routeId)) return true
     if (!routeRef) return true
 
     const sortKey = this.stationSortKeyForRoute(stationRef, routeRef)
@@ -2926,6 +3644,7 @@ export default class extends Controller {
 
   isPassengerStationFeature(feature) {
     const type = feature.properties?.feature_type
+    if (type === "airport") return true
     if (type === "station") return feature.properties?.passenger_service !== false
     if (type === "angle_station") return feature.properties?.passenger_service !== false
 
@@ -3113,16 +3832,23 @@ export default class extends Controller {
       this.routeStopsPathTarget.classList.toggle("hidden", !path)
     }
 
+    const flightRoute = this.routeIsFlight(route?.id)
+    this.syncRouteInspectorModeLabels(route)
+
     if (this.hasRouteStopsTitleTarget) {
-      this.routeStopsTitleTarget.textContent = this.routeDisplayName(route) || this.t("stops.title_fallback")
+      this.routeStopsTitleTarget.textContent = this.routeDisplayName(route) ||
+        (flightRoute ? this.t("stops.airport_title_fallback") : this.t("stops.title_fallback"))
     }
 
     const stationCount = sections.reduce((total, section) => total + section.stations.length, 0)
 
     if (this.hasRouteStopsMetaTarget) {
       const ref = this.routeRefBadge(route)
+      const countLabel = flightRoute
+        ? this.t("stops.airport_count", { count: stationCount })
+        : this.t("stops.count", { count: stationCount })
       this.routeStopsMetaTarget.textContent = stationCount > 0
-        ? `${this.t("stops.count", { count: stationCount })}${ref ? ` · ${ref}` : ""}`
+        ? `${countLabel}${ref ? ` · ${ref}` : ""}`
         : ""
     }
     this.renderRouteVariants(route)
@@ -3132,7 +3858,13 @@ export default class extends Controller {
     this.routeStopsListTarget.replaceChildren()
 
     if (stationCount === 0) {
-      if (this.hasRouteStopsEmptyTarget) this.routeStopsEmptyTarget.classList.remove("hidden")
+      if (this.hasRouteStopsEmptyTarget) {
+        this.routeStopsEmptyTarget.dataset.defaultText ||= this.routeStopsEmptyTarget.textContent
+        this.routeStopsEmptyTarget.textContent = flightRoute
+          ? this.t("stops.airport_empty")
+          : this.routeStopsEmptyTarget.dataset.defaultText
+        this.routeStopsEmptyTarget.classList.remove("hidden")
+      }
       return
     }
 
@@ -3182,8 +3914,21 @@ export default class extends Controller {
   }
 
   // 88 / 88區 / 88副…: the trunk ref plus a non-numeric suffix, same operator area.
+  // Compass letters are route identity (0東 ≠ 0南, 63北 ≠ 63南), not variants —
+  // except when more place text follows (綠9北新國小 stays under 綠9).
   routeVariantBase(ref) {
-    const match = String(ref || "").match(/^(\D*\d+)(\D.*)?$/)
+    const text = String(ref || "").trim()
+    if (!text) return null
+
+    const ring = text.match(/^(\D*\d+(?:東環|西環|環東|環西))(.*)$/u)
+    if (ring) return ring[1]
+
+    const compass = text.match(/^(\D*\d+[東西南北])(.*)$/u)
+    if (compass && (compass[2] === "" || /^[區副繞延(（]/.test(compass[2]))) {
+      return compass[1]
+    }
+
+    const match = text.match(/^(\D*\d+)(\D.*)?$/u)
     return match ? match[1] : null
   }
 
@@ -3239,18 +3984,15 @@ export default class extends Controller {
         return current
       }
 
-      const link = document.createElement("a")
+      const link = document.createElement("button")
+      link.type = "button"
       link.className = "route-variants__chip"
-      link.href = `/routes/${encodeURIComponent(variant.id)}`
-      link.dataset.turboFrame = "_top"
       link.textContent = label
-      if (!this.hasInitialRouteIdValue || !this.initialRouteIdValue) {
-        link.addEventListener("click", (event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
-          event.preventDefault()
-          void this.switchToRouteVariant(variant.id)
-        })
-      }
+      link.addEventListener("click", (event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        void this.switchToRouteVariant(variant.id)
+      })
       return link
     }))
   }
@@ -3294,49 +4036,78 @@ export default class extends Controller {
     }
     if (routeId !== this.selectedRouteId) return
     this.routeArrivalsStaleUntil = payload?.stale || payload?.error ? Date.now() + LIVE_STALE_BACKOFF_MS : 0
+    // Hard failure only when the request itself blew up. A payload with
+    // error (e.g. brief feed blip) still means "no live ETA", not "could not load"
+    // — routes and bus GPS may already be on the map.
+    const failed = !payload
     if (!Array.isArray(payload?.stops)) {
       const pending = this.routeStopsListTarget.querySelector('.route-stop-item__eta[data-tone="loading"]')
-      if (!pending) return
+      if (!pending && !failed && !payload?.error) return
       payload = { stops: [] }
     }
 
     const byRef = new Map()
+    const byUid = new Map()
     const byName = new Map()
     payload.stops.forEach((stop) => {
       byRef.set(`${stop.stop_uid}|${stop.direction}`, stop)
+      // 大臺北 blob ETA often omits a reliable direction; StopUIDs still unique.
+      if (!byUid.has(stop.stop_uid) || this.routeStopEtaSooner(stop, byUid.get(stop.stop_uid))) {
+        byUid.set(stop.stop_uid, stop)
+      }
       if (stop.stop_name) byName.set(`${stop.stop_name}|${stop.direction}`, stop)
     })
 
     this.routeStopsListTarget.querySelectorAll("li[data-stop-ref]").forEach((item) => {
       const direction = item.dataset.stopDirection
       const stop = byRef.get(`${item.dataset.stopRef}|${direction}`) ||
+        byUid.get(item.dataset.stopRef) ||
         byName.get(`${item.dataset.stopName}|${direction}`)
       const el = item.querySelector(".route-stop-item__eta")
       if (!el) return
-      const { text, tone } = this.routeStopEta(stop)
+      const { text, tone } = this.routeStopEta(stop, { failed })
       el.textContent = text
       el.dataset.tone = tone
     })
   }
 
-  routeStopEta(stop) {
-    if (!stop) return { text: "—", tone: "none" }
+  routeStopEtaSooner(candidate, current) {
+    if (!current) return true
+    if (candidate?.estimate_seconds == null) return false
+    if (current.estimate_seconds == null) return true
+    return candidate.estimate_seconds < current.estimate_seconds
+  }
+
+  // Never leave a bare "—": say why (no data, not departed, estimated time, off today…).
+  routeStopEta(stop, { failed = false } = {}) {
+    if (!stop) {
+      return {
+        text: this.t(failed ? "bus.arrivals_error" : "bus.arrivals_no_data"),
+        tone: "none"
+      }
+    }
+
     const seconds = stop.estimate_seconds
-    if (seconds != null && stop.status === "normal") {
+    if (seconds != null && (stop.status === "normal" || stop.status == null)) {
       if (seconds <= 60) return { text: this.t("bus.arrivals_approaching"), tone: "now" }
       const minutes = Math.round(seconds / 60)
       return { text: this.t("bus.arrivals_minutes", { count: minutes }), tone: minutes <= 3 ? "soon" : "normal" }
     }
     if (stop.status === "not_departed") {
       return {
-        text: stop.next_bus_time ? this.t("bus.arrivals_next_bus", { time: stop.next_bus_time }) : this.t("bus.arrivals_not_departed"),
+        text: stop.next_bus_time
+          ? this.t("bus.arrivals_next_bus", { time: stop.next_bus_time })
+          : this.t("bus.arrivals_not_departed"),
         tone: "idle"
       }
     }
     if (stop.status === "skipped") return { text: this.t("bus.arrivals_skipped"), tone: "idle" }
     if (stop.status === "last_passed") return { text: this.t("bus.arrivals_no_service"), tone: "idle" }
     if (stop.status === "no_service") return { text: this.t("bus.arrivals_off_today"), tone: "idle" }
-    return { text: "—", tone: "none" }
+    if (stop.next_bus_time) {
+      return { text: this.t("bus.arrivals_next_bus", { time: stop.next_bus_time }), tone: "idle" }
+    }
+    return { text: this.t("bus.arrivals_no_data"), tone: "none" }
   }
 
   // Bus routes: 去回程 (both, default) / 去程 / 回程, which also filters the
@@ -3620,6 +4391,7 @@ export default class extends Controller {
   }
 
   busRouteSearchBlob(route) {
+    const ntTrunk = this.busNewTaipeiTrunkRoute(route?.ref, route?.city_id)
     return [
       route.name,
       route.name_en,
@@ -3635,7 +4407,8 @@ export default class extends Controller {
       route.destination,
       route.departure_en,
       route.destination_en,
-      route.city_id === "Taoyuan" ? this.taoyuanTrunkName(route.ref) : ""
+      route.city_id === "Taoyuan" ? this.taoyuanTrunkName(route.ref) : "",
+      ntTrunk ? "一般公車 新北市幹線公車 New Taipei City trunk buses" : ""
     ].filter(Boolean).join(" ")
   }
 
@@ -3742,7 +4515,12 @@ export default class extends Controller {
 
     // bringToFront last wins — outside first, inside last.
     stack.sort((left, right) => right.rank - left.rank)
-    stack.forEach(({ group }) => group.bringToFront())
+    stack.forEach(({ group }) => {
+      group.bringToFront()
+      // FeatureGroup.bringToFront walks stamp order; pale outlines are newer
+      // stamps and would cover the washed stroke without this restack.
+      this.restackPaleStrokeOutlines(group)
+    })
   }
 
   buildBusRouteSearchRow(route) {
@@ -3770,12 +4548,12 @@ export default class extends Controller {
     checkbox.dataset.mapLayerParam = route.id
     if (this.layerVisible[route.id]) checkbox.checked = true
 
-    const open = document.createElement("a")
-    open.href = `/routes/${encodeURIComponent(route.id)}`
-    open.className = "route-search-item__link flex min-w-0 flex-1 items-start gap-2 text-left text-foreground no-underline"
-    open.dataset.turboFrame = "_top"
-    open.dataset.routePreview = route.id
-    open.setAttribute("aria-label", this.t("open_route_map_for", { name: displayName }))
+    const open = document.createElement("button")
+    open.type = "button"
+    open.className = "route-search-item__link flex min-w-0 flex-1 items-start gap-2 text-left text-foreground"
+    open.dataset.action = "click->map#selectRoute"
+    open.dataset.mapRouteIdParam = route.id
+    open.setAttribute("aria-label", this.t("route_details", { name: displayName }))
 
     const swatch = document.createElement("span")
     swatch.className = "mt-1.5 size-2.5 shrink-0 rounded-full"
@@ -3787,33 +4565,50 @@ export default class extends Controller {
     const titleRow = document.createElement("span")
     titleRow.className = "flex min-w-0 items-center gap-1.5 overflow-hidden"
 
-    const nameEl = document.createElement("span")
-    nameEl.className = "shrink-0 text-sm font-medium leading-tight"
-    nameEl.textContent = displayName
-    titleRow.append(nameEl)
-
     const termini = this.busTerminiLabel(route)
     if (termini) {
-      const terminiEl = document.createElement("span")
-      terminiEl.className = "route-termini min-w-0 truncate"
-      terminiEl.textContent = termini
-      terminiEl.title = termini
-      titleRow.append(terminiEl)
-      open.setAttribute("aria-label", this.t("open_route_map_for", { name: `${displayName} ${termini}` }))
+      open.setAttribute("aria-label", this.t("route_details", { name: `${displayName} ${termini}` }))
     }
     const refLabel = this.routeRefBadge(route)
-    if (refLabel) {
-      const refEl = document.createElement("span")
-      refEl.className = "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-      refEl.textContent = refLabel
-      titleRow.append(refEl)
-    }
     const noteLabels = [
       this.busOneWayLabel(route),
       this.busOffDaysLabel(route.off_days),
       this.busServiceNoteLabel(route)
     ].filter(Boolean)
-    if (noteLabels.length) titleRow.append(this.buildRouteNotesMarquee(noteLabels))
+
+    // Bus rows: number + termini + notes share one marquee so nothing truncates mid-name.
+    if (route.city_id) {
+      const items = [
+        { text: displayName, className: "text-sm font-medium leading-tight" }
+      ]
+      if (termini) items.push({ text: termini, className: "route-termini", title: termini })
+      if (refLabel) {
+        items.push({
+          text: refLabel,
+          className: "rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+        })
+      }
+      noteLabels.forEach((label) => items.push({ text: label, className: "route-off-days-badge" }))
+      const marquee = this.buildRouteNotesMarquee(items)
+      marquee.classList.add("flex-1")
+      titleRow.append(marquee)
+    } else {
+      const nameEl = document.createElement("span")
+      nameEl.className = "shrink-0 text-sm font-medium leading-tight"
+      nameEl.textContent = displayName
+      titleRow.append(nameEl)
+      if (refLabel) {
+        const refEl = document.createElement("span")
+        refEl.className = "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+        refEl.textContent = refLabel
+        titleRow.append(refEl)
+      }
+      if (noteLabels.length) {
+        titleRow.append(this.buildRouteNotesMarquee(
+          noteLabels.map((label) => ({ text: label, className: "route-off-days-badge" }))
+        ))
+      }
+    }
     textWrap.append(titleRow)
 
     if (route.via && !this.routeViaRepeatsName(route)) {
@@ -3877,7 +4672,10 @@ export default class extends Controller {
     return label ? `<span class="route-off-days-badge">${this.escapeHtml(label)}</span>` : ""
   }
 
-  buildRouteNotesMarquee(labels) {
+  buildRouteNotesMarquee(items) {
+    const entries = this.normalizeMarqueeItems(items)
+    if (!entries.length) return document.createDocumentFragment()
+
     const host = document.createElement("span")
     host.className = "route-notes-marquee min-w-0"
     host.dataset.controller = "route-notes-marquee"
@@ -3887,10 +4685,11 @@ export default class extends Controller {
     const group = document.createElement("span")
     group.className = "route-notes-marquee__group"
     group.dataset.routeNotesMarqueeTarget = "group"
-    labels.forEach((label) => {
+    entries.forEach((entry) => {
       const badge = document.createElement("span")
-      badge.className = "route-off-days-badge shrink-0"
-      badge.textContent = label
+      badge.className = `${entry.className} shrink-0`.trim()
+      badge.textContent = entry.text
+      if (entry.title) badge.title = entry.title
       group.append(badge)
     })
     track.append(group)
@@ -3898,10 +4697,27 @@ export default class extends Controller {
     return host
   }
 
-  routeNotesMarqueeHtml(labels) {
-    const badges = labels.filter(Boolean)
-    if (!badges.length) return ""
-    return `<span class="route-notes-marquee" data-controller="route-notes-marquee"><span class="route-notes-marquee__track" data-route-notes-marquee-target="track"><span class="route-notes-marquee__group" data-route-notes-marquee-target="group">${badges.map((label) => `<span class="route-off-days-badge">${this.escapeHtml(label)}</span>`).join("")}</span></span></span>`
+  normalizeMarqueeItems(items) {
+    return (Array.isArray(items) ? items : []).filter(Boolean).map((item) => {
+      if (typeof item === "string") {
+        return { text: item, className: "route-off-days-badge" }
+      }
+      return {
+        text: String(item.text || ""),
+        className: item.className || "route-off-days-badge",
+        title: item.title || ""
+      }
+    }).filter((item) => item.text)
+  }
+
+  routeNotesMarqueeHtml(items) {
+    const entries = this.normalizeMarqueeItems(items)
+    if (!entries.length) return ""
+    const badges = entries.map((entry) => {
+      const title = entry.title ? ` title="${this.escapeHtml(entry.title)}"` : ""
+      return `<span class="${this.escapeHtml(entry.className)} shrink-0"${title}>${this.escapeHtml(entry.text)}</span>`
+    }).join("")
+    return `<span class="route-notes-marquee" data-controller="route-notes-marquee"><span class="route-notes-marquee__track" data-route-notes-marquee-target="track"><span class="route-notes-marquee__group" data-route-notes-marquee-target="group">${badges}</span></span></span>`
   }
 
   layerCheckboxClassName() {
@@ -3917,12 +4733,35 @@ export default class extends Controller {
     const routeId = event.params.routeId
     const ref = event.params.ref
     const latlng = this.stationCoordsByRouteRef[routeId]?.[ref]
+    const name = this.stationNameForRef(ref, routeId) || ref
 
     if (latlng && this.map) {
       this.map.setView(latlng, Math.max(this.map.getZoom(), 14))
     }
 
-    this.openStationBoard({ routeId, ref, name: this.stationNameForRef(ref, routeId) || ref })
+    if (this.routeIsFlight(routeId)) return
+
+    this.openStationBoard({ routeId, ref, name })
+  }
+
+  syncRouteInspectorModeLabels(route) {
+    const flightRoute = this.routeIsFlight(route?.id)
+    if (!this.hasRouteViewTabTarget) return
+
+    this.routeViewTabTargets.forEach((tab) => {
+      const view = tab.dataset.view
+      tab.dataset.defaultLabel ||= tab.textContent
+      tab.textContent = (view === "details" && flightRoute)
+        ? this.t("water_air_detail.flights")
+        : tab.dataset.defaultLabel
+      // Flights have no stops / route-map tabs — hide the whole switcher.
+      const allowed = flightRoute ? false : true
+      tab.hidden = !allowed
+      tab.classList.toggle("hidden", !allowed)
+    })
+
+    const switcher = this.routeViewTabTargets[0]?.closest(".route-view-switcher")
+    if (switcher) switcher.classList.toggle("hidden", flightRoute)
   }
 
   fastBasemapUrl() {
@@ -4522,7 +5361,7 @@ export default class extends Controller {
   }
 
   transitSystemIds() {
-    return [ "tra", "hsr", "sugar_railway", "ferry", "other" ]
+    return [ "tra", "hsr", "sugar_railway", "other", "ferry", "flight" ]
   }
 
   isTraRoute(routeId) {
@@ -4632,11 +5471,12 @@ export default class extends Controller {
       .filter(Boolean)
   }
 
-  routeIdsForBusScope({ city = null, band = null, operatorId = null } = {}) {
+  routeIdsForBusScope({ city = null, band = null, section = null, operatorId = null } = {}) {
     const cityKey = String(city || "").trim()
     const bandKey = band == null || band === "" ? null : String(band).trim()
+    const sectionKey = section == null || section === "" ? null : String(section).trim()
     const operatorKey = operatorId == null || operatorId === "" ? null : String(operatorId).trim()
-    if (!cityKey && !bandKey && !operatorKey) return []
+    if (!cityKey && !bandKey && !sectionKey && !operatorKey) return []
 
     const buses = Array.isArray(this.routesManifest?.bus) ? this.routesManifest.bus : []
     return buses
@@ -4649,18 +5489,120 @@ export default class extends Controller {
         }
         if (operatorKey && String(route.operator_id || "") !== operatorKey && String(route.operator_id_2 || "") !== operatorKey) return false
         if (bandKey != null) {
-          const routeBand = this.busBrowseBandKey(route.ref, route.city_id)
-          if (String(routeBand) !== bandKey) return false
+          const routeBands = this.busBrowseBandKeys(route.ref, route.city_id)
+          if (!routeBands.includes(bandKey)) return false
+        }
+        if (sectionKey != null) {
+          const routeBands = this.busBrowseBands(route.ref, route.city_id)
+          if (!routeBands.some((band) => this.busBrowseSections(band).includes(sectionKey))) return false
         }
         return true
       })
       .map((route) => route.id)
   }
 
+  busBrowseSection(band) {
+    return this.busBrowseSections(band)[0] || null
+  }
+
+  busBrowseSections(band) {
+    if (typeof band === "number" || band === "trunk" || band === "new_taipei_trunk") return [ "regular" ]
+    // Taipei and New Taipei feeders (including 新北捷運 黃線/環狀, 三鶯, 安坑)
+    // share the metro_bus fold — no separate Taipei / New Taipei split.
+    if ([ "color_hong", "color_lan", "color_lu", "color_zong", "color_ju",
+      "color_huang", "sanying", "k", "pilot" ].includes(band)) {
+      return [ "metro_bus" ]
+    }
+    if ([ "s", "f_series", "civic_minibus" ].includes(band)) return [ "minibus" ]
+    if ([ "commuter", "nh", "nk" ].includes(band)) return [ "specialty" ]
+    return []
+  }
+
+  busFSeriesNamed(ref) {
+    const text = String(ref || "").replace(/（[^）]*）|\([^)]*\)$/u, "").trim()
+    return [
+      "吉林線",
+      "直潭里線",
+      "貢寮區學生專車",
+      "塗潭平日線",
+      "塗潭假日線",
+      "福連線",
+      "龍崗線"
+    ].includes(text)
+  }
+
   busBrowseBandKey(ref, cityId = null) {
     const band = this.busBrowseBand(ref, cityId)
     if (typeof band === "number") return String(band)
     return String(band || "other")
+  }
+
+  busBrowseBandKeys(ref, cityId = null) {
+    return this.busBrowseBands(ref, cityId).map((band) => (
+      typeof band === "number" ? String(band) : String(band || "other")
+    ))
+  }
+
+  busTouristNameRoute(ref) {
+    return /臺?北觀光巴士/.test(String(ref || "").trim())
+  }
+
+  busTouristNumberedRoute(ref) {
+    const text = String(ref || "").trim()
+    return /^115(?:平日)?$/.test(text) || /^177/.test(text) || text.includes("瑞芳觀光")
+  }
+
+  busEventNameRoute(ref) {
+    return String(ref || "").trim().startsWith("新九號停車場")
+  }
+
+  busEventNumberedRoute(ref) {
+    return String(ref || "").includes("花季專車")
+  }
+
+  busExpressNameRoute(ref) {
+    const text = String(ref || "").trim()
+    if (text.includes("內科快線")) return false
+    if (/[（(]快[)）]/.test(text)) return true
+    return text.includes("快") && this.busOdPlaceLabel(text)
+  }
+
+  busExpressNumberedRoute(ref) {
+    const text = String(ref || "").trim()
+    if (text.includes("內科")) return false
+    return /^\d+.*快/.test(text)
+  }
+
+  busLeapfrogNumberedRoute(ref) {
+    return /^\d+.*跳蛙/.test(String(ref || "").trim())
+  }
+
+  busCommuterNumberedRoute(ref) {
+    return /^\d+.*通勤/.test(String(ref || "").trim())
+  }
+
+  busNewTaipeiTrunkRoute(ref, cityId = null) {
+    if (cityId && cityId !== "NewTaipei" && cityId !== "Taipei") return false
+    const text = String(ref || "").replace(/（[^）]*）|\([^)]*\)$/u, "").trim()
+    if (!text) return false
+    const bases = [
+      "57", "99", "264", "624", "637", "656", "667", "704", "705", "706", "788", "791", "795",
+      "813", "819", "849", "857", "860", "862", "880", "923", "936", "981", "982",
+      "橘5", "藍15", "紅22", "藍22", "藍38"
+    ]
+    return bases.some((base) => text === base || (text.startsWith(base) && !/^\d/.test(text.slice(base.length))))
+  }
+
+  busBrowseBands(ref, cityId = null) {
+    const primary = this.busBrowseBand(ref, cityId)
+    const bands = [ primary ]
+    if (this.busTouristNumberedRoute(ref) && primary !== "taipei_tourist") bands.push("taipei_tourist")
+    if (this.busEventNumberedRoute(ref) && primary !== "taipei_tourist") bands.push("taipei_tourist")
+    if (this.busExpressNumberedRoute(ref) && primary !== "express") bands.push("express")
+    if (this.busLeapfrogNumberedRoute(ref) && primary !== "leapfrog") bands.push("leapfrog")
+    if (this.busCommuterNumberedRoute(ref) && primary !== "commuter") bands.push("commuter")
+    if (this.busNewTaipeiTrunkRoute(ref, cityId) && primary !== "new_taipei_trunk") bands.push("new_taipei_trunk")
+    return bands
   }
 
   busBrowsePath(route) {
@@ -4677,6 +5619,11 @@ export default class extends Controller {
     } else {
       parts.push(ui.cities?.[cityId] || cityId)
       const band = this.busBrowseBand(route.ref, cityId)
+      const sections = this.busBrowseSections(band)
+      ;[ ...sections ].reverse().forEach((section) => {
+        const sectionLabel = ui.sections?.[section]
+        if (sectionLabel) parts.push(sectionLabel)
+      })
       const bandLabel = this.busBrowseBandLabel(band)
       if (bandLabel) parts.push(bandLabel)
     }
@@ -4703,6 +5650,9 @@ export default class extends Controller {
     if (cityId === "Taoyuan" && /^(?:BR|GR\d*)$/.test(text)) return "metro_feeder"
     if (cityId === "Taoyuan" && /^(?:NL|SL)$/.test(text)) return "loop_line"
 
+    // Before color prefixes so 藍海2線先導公車 is not folded into 捷運藍線接駁.
+    if (text.includes("先導")) return "pilot"
+
     const taoyuanColorLine = cityId === "Taoyuan" && /^[紅綠黃]線$/.test(text)
     if (!taoyuanColorLine) {
       const colorBands = {
@@ -4718,13 +5668,16 @@ export default class extends Controller {
       }
     }
 
-    if (/^小\d/.test(text)) return "xiao"
-    if (text.startsWith("安坑")) return "ankeng"
-    if (/^F\d/i.test(text)) return "f_series"
-    if (text.includes("南軟")) return "nangang_soft"
-    if (text.includes("內科快線") || text.includes("內科通勤")) return "neike"
+    if (/^小\d/.test(text)) return "s"
+    if (text.startsWith("安坑")) return "k"
+    if (text.startsWith("三鶯")) return "sanying"
+    // F652…, 幸福巴士F652延伸線, and named New Taipei community buses without an F code.
+    if (/(?<![A-Za-z])F\d/i.test(text) || this.busFSeriesNamed(text)) return "f_series"
+    if (text.includes("南軟")) return "nk"
+    if (text.includes("內科快線") || text.includes("內科通勤") || text.includes("雙園巴士")) return "nh"
     if (/臺?北觀光巴士/.test(text)) return "taipei_tourist"
-    if (/^通勤/.test(text) || text.includes("雙園巴士")) return "commuter"
+    // 通勤11… stay here; 606通勤 / 907通勤 stay in 6xx/9xx as primary and dual-list.
+    if (text.includes("通勤") && !this.busCommuterNumberedRoute(text)) return "commuter"
     if (text.includes("市民小巴")) return "civic_minibus"
     if (text.includes("幹線")) return "trunk"
     if (cityId === "Taoyuan" && /^\d+/.test(text)) {
@@ -4734,16 +5687,25 @@ export default class extends Controller {
     if (cityId === "Taoyuan" && /^50[1-6](?!\d)/.test(text)) return "taoyuan_tourist"
     if (cityId === "Taoyuan" && /^L/i.test(text)) return "taoyuan_free"
     if (cityId === "Taoyuan" && /^T/i.test(text)) return "taoyuan_xingfu"
-    if (text.includes("貓空")) return "maokong"
-    if (text.startsWith("北士科")) return "beishi"
-    if (text.includes("懷恩")) return "huaien"
-    if (text.includes("跳蛙")) return "leapfrog"
+    // Greater Taipei odds and ends share one 其他 band (北士科、懷恩、貓空、兒樂…).
+    if (text.includes("貓空")) return "other"
+    if (text.startsWith("北士科") || /^BS1$/i.test(text)) return "other"
+    if (text.includes("懷恩")) return "other"
+    if (text.startsWith("兒樂")) return "other"
+    if (text.includes("安芯")) return "other"
+    if (text.startsWith("新北市政府-三重")) return "other"
+    // 活動專車 shares the 觀光巴士、活動專車 fold with sightseeing buses.
+    if (text.startsWith("新九號停車場")) return "taipei_tourist"
+    // 景美-榮總(快) — before OD leapfrog so the dash does not swallow them.
+    if (this.busExpressNameRoute(text)) return "express"
+    // 853跳蛙 / 939跳蛙 stay in 8xx/9xx as primary; dual-listed under 跳蛙 via busBrowseBands.
+    if (text.includes("跳蛙") && !this.busLeapfrogNumberedRoute(text)) return "leapfrog"
+    // Pure-text OD (三重-內科 / 湯泉-十四張-大坪林) → 跳蛙公車.
+    if (this.busOdPlaceLabel(text)) return "leapfrog"
 
     const stripped = text.replace(/（[^）]*）|\([^)]*\)$/u, "")
     // 982直達新埔線 keeps a trailing 線 in TDX but belongs with 900–999, not 地區線.
     if (/線$/u.test(stripped) && !/^\d/u.test(stripped)) return "named_line"
-
-    if (this.busOdPlaceLabel(text)) return "leapfrog"
     const number = text.match(/\d+/)?.[0]
     if (!number) return "other"
     const value = Number.parseInt(number, 10)
@@ -4774,9 +5736,10 @@ export default class extends Controller {
 
     const city = checkbox.dataset.mapBusCityParam
     const band = checkbox.dataset.mapBusBandParam
+    const section = checkbox.dataset.mapBusSectionParam
     const operatorId = checkbox.dataset.mapBusOperatorParam
-    if (city || band || operatorId) {
-      return this.routeIdsForBusScope({ city, band, operatorId })
+    if (city || band || section || operatorId) {
+      return this.routeIdsForBusScope({ city, band, section, operatorId })
     }
 
     return this.routeIdsFromParam(checkbox.dataset.mapRouteIdsParam)
@@ -4805,11 +5768,12 @@ export default class extends Controller {
     const group = event.params.busGroup || checkbox.dataset.mapBusGroupParam
     const city = event.params.busCity || checkbox.dataset.mapBusCityParam
     const band = event.params.busBand || checkbox.dataset.mapBusBandParam
+    const section = event.params.busSection || checkbox.dataset.mapBusSectionParam
     const operatorId = event.params.busOperator || checkbox.dataset.mapBusOperatorParam
     const routeIds = group
       ? this.routeIdsForBusGroup(group)
-      : (city || band || operatorId)
-        ? this.routeIdsForBusScope({ city, band, operatorId })
+      : (city || band || section || operatorId)
+        ? this.routeIdsForBusScope({ city, band, section, operatorId })
         : this.routeIdsFromParam(event.params.routeIds || checkbox.dataset.mapRouteIdsParam)
 
     if (routeIds.length === 0) {
@@ -4934,7 +5898,8 @@ export default class extends Controller {
       : [ routeId ]
 
     ;(data.features || []).forEach((feature) => {
-      if (feature.properties?.feature_type !== "station") return
+      const featureType = feature.properties?.feature_type
+      if (featureType !== "station" && featureType !== "airport") return
 
       const ref = feature.properties.ref
       const coordinates = feature.geometry?.coordinates
@@ -4972,7 +5937,8 @@ export default class extends Controller {
       if (!data) return
 
       ;(data.features || []).forEach((feature) => {
-        if (feature.properties?.feature_type !== "station") return
+        const featureType = feature.properties?.feature_type
+        if (featureType !== "station" && featureType !== "airport") return
 
         this.coordinateIndexRefs(route.id, feature.properties?.ref).forEach((stationRef) => {
           delete this.stationCoordinatesByKey[this.stationKey(route.id, stationRef)]
@@ -5001,7 +5967,8 @@ export default class extends Controller {
     const displayData = this.displayGeoJSON(data, route)
 
     for (const feature of displayData.features || []) {
-      if (feature.properties?.feature_type !== "station") continue
+      const featureType = feature.properties?.feature_type
+      if (featureType !== "station" && featureType !== "airport") continue
 
       const stationRefs = this.transferStationRefs(feature.properties?.ref)
       if (!stationRefs.includes(ref)) continue
@@ -6048,7 +7015,11 @@ export default class extends Controller {
     if (!this.isLayerGenerationCurrent(layerId, generation) || !this.layerVisible[layerId]) return
 
     this.addJointColorOverlay(geoLayer, route)
+    this.addPaleStrokeOutline(geoLayer, route, color)
     group.addLayer(geoLayer)
+    // Outlines are stamped after the stroke; FeatureGroup.onAdd would paint
+    // them on top. Restack once they have a renderer.
+    this.restackPaleStrokeOutlines(geoLayer)
 
     if (layerId === "airport_mrt") this.bringAirportMrtCommuterLinesToFront(group)
   }
@@ -6459,6 +7430,7 @@ export default class extends Controller {
     const partners = []
     geoLayer.eachLayer((layer) => {
       if (!this.isRouteLineFeature(layer.feature) || typeof layer.getLatLngs !== "function") return
+      if (layer.options?.paleOutline) return
 
       const style = this.styleForFeature(layer.feature, color2, route, { forceColor: color2, joint: true })
       const partner = L.polyline(layer.getLatLngs(), { ...style, interactive: false })
@@ -6467,6 +7439,87 @@ export default class extends Controller {
       partners.push(partner)
     })
     partners.forEach((partner) => geoLayer.addLayer(partner))
+  }
+
+  // Dark underlay for pale / frequency-washed strokes. CSS filter only works on
+  // SVG paths; production uses Canvas, so sparse lines (橘12 / 橘22) need a real stroke.
+  addPaleStrokeOutline(geoLayer, route, color) {
+    if (typeof geoLayer?.eachLayer !== "function") return
+
+    const L = window.L
+    const lines = []
+    geoLayer.eachLayer((layer) => {
+      if (layer.options?.paleOutline || layer.options?.jointColor) return
+      if (!this.isRouteLineFeature(layer.feature) && layer.feature?.properties?.feature_type !== "depot_spur") return
+      if (typeof layer.getLatLngs !== "function") return
+      lines.push(layer)
+    })
+
+    const emphasisId = this.emphasizedRouteId()
+    const dimmed = Boolean(emphasisId && route?.id && route.id !== emphasisId)
+
+    lines.forEach((layer) => {
+      const style = this.styleForFeature(layer.feature, color, route)
+      if (!style?.color || !this.strokeNeedsPaleOutline(style.color, route)) return
+
+      // Always add the underlay so emphasis toggles can show/hide it; keep it
+      // invisible while dimmed (translucent ink cannot cover a dark rim).
+      const outlineStyle = dimmed
+        ? { ...this.paleOutlineStyle(style), opacity: 0, weight: 0 }
+        : this.paleOutlineStyle(style)
+      const outline = L.polyline(layer.getLatLngs(), outlineStyle)
+      outline.feature = layer.feature
+      outline.options.paleOutline = true
+      // Underlay sibling: outline is a newer stamp, so callers must restack after
+      // the FeatureGroup is on the map (see restackPaleStrokeOutlines).
+      geoLayer.removeLayer(layer)
+      geoLayer.addLayer(outline)
+      geoLayer.addLayer(layer)
+    })
+  }
+
+  // Leaflet FeatureGroup iterates integer stamps ascending. Pale outlines are
+  // created after the stroke, so onAdd / bringToFront would paint them on top
+  // and fully hide the washed colour. Draw underlays first, ink last.
+  restackPaleStrokeOutlines(root) {
+    if (!root) return
+
+    const outlines = []
+    const strokes = []
+    const visit = (layer) => {
+      if (!layer) return
+      if (typeof layer.eachLayer === "function" && typeof layer.getLatLngs !== "function") {
+        layer.eachLayer((child) => visit(child))
+        return
+      }
+      if (typeof layer.getLatLngs !== "function") return
+      if (layer.options?.paleOutline) outlines.push(layer)
+      else strokes.push(layer)
+    }
+
+    visit(root)
+    if (!outlines.length) return
+
+    outlines.forEach((layer) => {
+      if (typeof layer.bringToFront === "function") layer.bringToFront()
+    })
+    strokes.forEach((layer) => {
+      if (typeof layer.bringToFront === "function") layer.bringToFront()
+    })
+  }
+
+  paleOutlineStyle(lineStyle) {
+    return {
+      color: BUS_PALE_OUTLINE_COLOR,
+      weight: (lineStyle.weight || 3) + BUS_PALE_OUTLINE_EXTRA_WEIGHT,
+      // Rim only — the coloured stroke sits opaque on top, so keep this modest.
+      opacity: BUS_PALE_OUTLINE_OPACITY,
+      interactive: false,
+      lineCap: lineStyle.lineCap || "round",
+      lineJoin: lineStyle.lineJoin || "round",
+      className: "route-line--pale-outline",
+      pane: lineStyle.pane
+    }
   }
 
   styleForFeature(feature, color, route = null, options = null) {
@@ -6485,7 +7538,12 @@ export default class extends Controller {
     if (isExpress) {
       return {
         pane: this.expressRoutePane,
-        className: `airport-mrt-express-line${haloBoost ? " route-line--halo" : ""}${dimmed ? " route-line--dimmed" : ""}`,
+        className: this.routeLineClassNames({
+          base: "airport-mrt-express-line",
+          color: EXPRESS_LINE_COLOR,
+          halo: haloBoost,
+          dimmed
+        }),
         color: EXPRESS_LINE_COLOR,
         weight: 6 + haloBoost,
         opacity: 1 * dimFactor,
@@ -6497,7 +7555,12 @@ export default class extends Controller {
     if (route?.id === "airport_mrt") {
       return {
         pane: this.commuterRoutePane,
-        className: `airport-mrt-commuter-line${haloBoost ? " route-line--halo" : ""}${dimmed ? " route-line--dimmed" : ""}`,
+        className: this.routeLineClassNames({
+          base: "airport-mrt-commuter-line",
+          color: AIRPORT_MRT_COMMUTER_COLOR,
+          halo: haloBoost,
+          dimmed
+        }),
         color: AIRPORT_MRT_COMMUTER_COLOR,
         weight: 6 + haloBoost,
         opacity: 0.95 * dimFactor,
@@ -6508,7 +7571,7 @@ export default class extends Controller {
 
     if (DANHAI_LAYER_IDS.has(route?.id)) {
       return {
-        className: `${haloBoost ? "route-line--halo" : ""}${dimmed ? " route-line--dimmed" : ""}`.trim(),
+        className: this.routeLineClassNames({ color: DANHAI_LRT_COLOR, halo: haloBoost, dimmed }),
         color: DANHAI_LRT_COLOR,
         weight: 6 + haloBoost,
         opacity: 0.95 * dimFactor,
@@ -6518,9 +7581,15 @@ export default class extends Controller {
     }
 
     if (feature.properties?.feature_type === "depot_spur") {
+      const spurColor = feature.properties?.color || this.routeDisplayColor(route) || color
       return {
-        className: `depot-spur-line${haloBoost ? " route-line--halo" : ""}${dimmed ? " route-line--dimmed" : ""}`,
-        color: feature.properties?.color || this.routeDisplayColor(route) || color,
+        className: this.routeLineClassNames({
+          base: "depot-spur-line",
+          color: spurColor,
+          halo: haloBoost,
+          dimmed
+        }),
+        color: spurColor,
         weight: 4 + Math.min(haloBoost, 1),
         opacity: 0.85 * dimFactor,
         lineCap: "round",
@@ -6529,6 +7598,7 @@ export default class extends Controller {
     }
 
     const baseColor = options?.forceColor || feature.properties?.color || this.routeDisplayColor(route) || color
+    const strokeColor = this.frequencyShadedColor(baseColor, route)
     const emphasized = route?.id === emphasisId
     const jointOverlay = Boolean(options?.joint)
     const dualRoute = Boolean(route?.color_2)
@@ -6541,10 +7611,22 @@ export default class extends Controller {
     if (emphasized) opacity = Math.max(0.85, this.frequencyLineOpacity(route, 1)) * dimFactor
     if (dualRoute) opacity = Math.max(opacity, 0.9 * dimFactor)
     if (jointOverlay) opacity = Math.min(1, Math.max(0.95, opacity))
+    // Pale underlay only reads as a rim when the washed stroke is opaque;
+    // otherwise the dark casing shows through the whole line. Skip while
+    // dimmed — alpha fade would let the rim muddy the colour again.
+    if (!jointOverlay && !dimmed && this.strokeNeedsPaleOutline(strokeColor, route)) {
+      opacity = Math.min(1, Math.max(opacity, 0.98))
+    }
 
     return {
-      className: `${haloBoost ? "route-line--halo" : ""}${dimmed ? " route-line--dimmed" : ""}${jointOverlay ? " route-line--joint" : ""}`.trim(),
-      color: this.frequencyShadedColor(baseColor, route),
+      className: this.routeLineClassNames({
+        color: strokeColor,
+        route,
+        halo: haloBoost,
+        dimmed,
+        joint: jointOverlay
+      }),
+      color: strokeColor,
       weight: (emphasized ? 6 : this.frequencyLineWeight(route)) + haloBoost,
       opacity,
       dashArray: jointOverlay ? BUS_JOINT_DASH : null,
@@ -6553,11 +7635,67 @@ export default class extends Controller {
     }
   }
 
+  // Pale / washed ink gets a darkest edge so yellow and frequency-faded lines
+  // stay readable on the light basemap.
+  routeLineClassNames({ base = "", color = null, route = null, halo = false, dimmed = false, joint = false } = {}) {
+    return [
+      base,
+      halo ? "route-line--halo" : "",
+      dimmed ? "route-line--dimmed" : "",
+      joint ? "route-line--joint" : "",
+      this.strokeNeedsPaleOutline(color, route) ? "route-line--pale" : ""
+    ].filter(Boolean).join(" ")
+  }
+
+  strokeIsPale(color) {
+    const rgb = this.parseHexRgb(color)
+    if (!rgb) return false
+
+    const [ r, g, b ] = rgb.map((value) => value / 255)
+    // Perceived brightness. Gate sits above metro orange (#F8B61C ≈ 0.76) so
+    // 中和新蘆線 keeps a solid stroke; yellow / lime (環狀 #FEDB00、小碧潭
+    // #CEDC00) and cream bus washes still get a dark rim.
+    const brightness = Math.sqrt((0.241 * r * r) + (0.691 * g * g) + (0.068 * b * b))
+    return brightness >= 0.78
+  }
+
+  // Bright washed ink, or sparse frequency tier (橘22-class 淺 lines).
+  strokeNeedsPaleOutline(color, route = null) {
+    if (this.strokeIsPale(color)) return true
+    return this.frequencyWashFade(route) >= BUS_PALE_OUTLINE_MIN_FADE
+  }
+
+  frequencyWashFade(route) {
+    const level = this.frequencyLevel(route)
+    if (level == null) return 0
+
+    return Math.round((1 - level) * BUS_FREQUENCY_MAX_FADE * 20) / 20
+  }
+
+  parseHexRgb(color) {
+    const match = String(color || "").trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
+    if (!match) return null
+
+    const digits = match[1].length === 3 ? match[1].replace(/./g, (digit) => digit + digit) : match[1]
+    return [ 0, 2, 4 ].map((offset) => parseInt(digits.slice(offset, offset + 2), 16))
+  }
+
+  // Prefer 例假日 trip counts when today is a day off; else weekday daily_trips.
+  frequencyTrips(route) {
+    if (this.busFrequencyHolidayValue) {
+      const holiday = Number(route.holiday_trips)
+      if (holiday > 0) return holiday
+    }
+
+    const weekday = Number(route.daily_trips)
+    return weekday > 0 ? weekday : NaN
+  }
+
   // 0 = 班次少／淺, 1 = 班次多／實. Null for rail (not shaded by trip counts).
   frequencyLevel(route) {
     if (!route?.city_id) return null
 
-    const trips = Number(route.daily_trips)
+    const trips = this.frequencyTrips(route)
     // Unknown trip counts stay mid-pale so they do not read as trunks.
     if (!(trips > 0)) return 0.35
 
@@ -6578,18 +7716,16 @@ export default class extends Controller {
     const level = this.frequencyLevel(route)
     if (level == null) return 0.9 * dimFactor
 
-    // Sparse lines also drop opacity so "淺" reads on busy corridors.
-    return (0.45 + (level * 0.45)) * dimFactor
+    // Sparse lines also drop opacity so "淺" reads on busy corridors,
+    // but keep a readable floor (was 0.45 — too faint for 4-trip routes).
+    return (0.6 + (level * 0.35)) * dimFactor
   }
 
   // 班次少 → fade toward the basemap (淺); 班次多 → keep operator colour (實).
   frequencyShadedColor(color, route) {
     if (!route?.city_id || typeof color !== "string") return color
 
-    const level = this.frequencyLevel(route)
-    if (level == null) return color
-
-    const fade = Math.round((1 - level) * BUS_FREQUENCY_MAX_FADE * 20) / 20
+    const fade = this.frequencyWashFade(route)
     if (fade <= 0) return color
 
     const dark = document.documentElement.classList.contains("dark") || this.basemapStyle === "sat"
@@ -6612,7 +7748,15 @@ export default class extends Controller {
     else delete element.dataset.frequencyColor2
     if (route?.city_id) {
       element.dataset.frequencyCity = route.city_id
-      if (route.daily_trips != null && route.daily_trips !== "") element.dataset.frequencyTrips = String(route.daily_trips)
+      if (route.daily_trips != null && route.daily_trips !== "") {
+        element.dataset.frequencyWeekdayTrips = String(route.daily_trips)
+      }
+      if (route.holiday_trips != null && route.holiday_trips !== "") {
+        element.dataset.frequencyHolidayTrips = String(route.holiday_trips)
+      }
+      const trips = this.frequencyTrips(route)
+      if (trips > 0) element.dataset.frequencyTrips = String(trips)
+      else delete element.dataset.frequencyTrips
     }
     this.applySwatchColors(element, color, second, route)
   }
@@ -6637,7 +7781,8 @@ export default class extends Controller {
       const route = element.dataset.frequencyCity
         ? {
           city_id: element.dataset.frequencyCity,
-          daily_trips: element.dataset.frequencyTrips,
+          daily_trips: element.dataset.frequencyWeekdayTrips || element.dataset.frequencyTrips,
+          holiday_trips: element.dataset.frequencyHolidayTrips,
           color_2: element.dataset.frequencyColor2
         }
         : { color_2: element.dataset.frequencyColor2 }
@@ -6646,14 +7791,8 @@ export default class extends Controller {
   }
 
   mixHexColors(color, toward, amount) {
-    const parse = (hex) => {
-      const match = String(hex).trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)
-      if (!match) return null
-      const digits = match[1].length === 3 ? match[1].replace(/./g, (digit) => digit + digit) : match[1]
-      return [ 0, 2, 4 ].map((offset) => parseInt(digits.slice(offset, offset + 2), 16))
-    }
-    const from = parse(color)
-    const to = parse(toward)
+    const from = this.parseHexRgb(color)
+    const to = this.parseHexRgb(toward)
     if (!from || !to) return color
 
     return `#${from.map((value, index) => Math.round(value + (to[index] - value) * amount).toString(16).padStart(2, "0")).join("")}`
@@ -6683,6 +7822,8 @@ export default class extends Controller {
 
       const color = this.routeDisplayColor(route) || LAYER_COLORS[layerId] || "#666666"
       const stopColor = this.frequencyShadedColor(color, route)
+      const emphasisId = this.emphasizedRouteId()
+      const dimmed = Boolean(emphasisId && route.id !== emphasisId)
 
       group.eachLayer((geoLayer) => {
         if (typeof geoLayer.eachLayer !== "function") return
@@ -6711,12 +7852,23 @@ export default class extends Controller {
           const lineColor = joint ? route.color_2 : color
           if (!lineColor) return
 
-          layer.setStyle(this.styleForFeature(
+          const lineStyle = this.styleForFeature(
             layer.feature,
             lineColor,
             route,
             joint ? { forceColor: lineColor, joint: true } : null
-          ))
+          )
+
+          if (layer.options?.paleOutline) {
+            if (!dimmed && lineStyle?.color && this.strokeNeedsPaleOutline(lineStyle.color, route)) {
+              layer.setStyle(this.paleOutlineStyle(lineStyle))
+            } else {
+              layer.setStyle({ opacity: 0, weight: 0 })
+            }
+            return
+          }
+
+          layer.setStyle(lineStyle)
         })
       })
     })
@@ -8583,8 +9735,14 @@ export default class extends Controller {
     const L = window.L
     const route = this.findRoute(routeId)
     const paint = (lineColor) => this.frequencyShadedColor(lineColor, route)
+    const featureType = feature.properties?.feature_type
 
-    if (feature.properties?.feature_type !== "station" && feature.properties?.feature_type !== "angle_station") {
+    if (featureType === "airport") {
+      const lineColor = paint(feature.properties?.color || this.routeDisplayColor(route) || color)
+      return this.circleMarkerAt(latlng, lineColor)
+    }
+
+    if (featureType !== "station" && featureType !== "angle_station") {
       return L.marker(latlng)
     }
 
@@ -8645,7 +9803,7 @@ export default class extends Controller {
 
   registerStationLabel(feature, layer, route) {
     const featureType = feature.properties?.feature_type
-    if (featureType !== "station" && featureType !== "angle_station") return
+    if (featureType !== "station" && featureType !== "angle_station" && featureType !== "airport") return
     if (featureType === "station" && feature.properties?.passenger_service === false) return
 
     const name = this.stationLabelName(feature)
@@ -8656,7 +9814,8 @@ export default class extends Controller {
 
     const ref = feature.properties?.ref || ""
     const routeId = route?.id
-    const key = `${routeId}:${ref}:${featureType}`
+    const direction = feature.properties?.direction
+    const key = `${routeId}:${ref}:${featureType}:${direction ?? ""}`
     const priority = this.stationLabelPriority(feature, routeId, ref)
 
     this.stationLabelEntries ||= new Map()
@@ -8669,7 +9828,8 @@ export default class extends Controller {
       layerId: routeId,
       name,
       latlng,
-      priority
+      priority,
+      direction
     })
   }
 
@@ -8715,7 +9875,6 @@ export default class extends Controller {
   refreshStationLabels() {
     if (!this.map || !this.stationLabelGroup || !window.L) return
 
-    const L = window.L
     this.stationLabelGroup.clearLayers()
 
     const focusRouteId = this.routeLabelFocusId()
@@ -8723,7 +9882,7 @@ export default class extends Controller {
     let candidates
 
     if (focusRouteId) {
-      // Route detail: show every station name to the right of its marker.
+      // Route detail: show every station name, parked beside the stroke.
       const focusRouteIds = new Set(this.routesToLoad(focusRouteId).map((route) => route?.id).filter(Boolean))
       focusRouteIds.add(focusRouteId)
 
@@ -8742,33 +9901,200 @@ export default class extends Controller {
         .sort((a, b) => b.priority - a.priority || a.name.length - b.name.length)
     }
 
+    candidates = this.dedupeNearbyBidirectionalStationLabels(candidates)
+
     const placed = []
     const skipCollision = Boolean(focusRouteId)
+    const oppositeSide = { left: "right", right: "left", above: "below", below: "above" }
 
     candidates.forEach((entry) => {
       const point = this.map.latLngToContainerPoint(entry.latlng)
-      const width = Math.min(12 + entry.name.length * 12, 240)
-      const height = 16
-      const box = {
-        left: point.x + 8,
-        right: point.x + 8 + width,
-        top: point.y - height / 2,
-        bottom: point.y + height / 2
-      }
+      const width = Math.min(10 + entry.name.length * 10, 176)
+      const height = 18
+      const preferred = this.stationLabelSideForEntry(entry)
+      const sides = skipCollision
+        ? [ preferred ]
+        : [ preferred, oppositeSide[preferred], "right", "left", "above", "below" ]
+          .filter((side, index, list) => list.indexOf(side) === index)
 
-      if (!skipCollision) {
-        const collides = placed.some((other) => {
-          return !(box.right < other.left || box.left > other.right || box.bottom < other.top || box.top > other.bottom)
-        })
-        if (collides) return
-        placed.push(box)
+      let layout = null
+      for (const side of sides) {
+        const candidate = this.stationLabelLayout(side, width, height, point)
+        if (skipCollision) {
+          layout = candidate
+          break
+        }
+        const collides = placed.some((other) => !(
+          candidate.box.right < other.left ||
+          candidate.box.left > other.right ||
+          candidate.box.bottom < other.top ||
+          candidate.box.top > other.bottom
+        ))
+        if (!collides) {
+          layout = candidate
+          break
+        }
       }
+      if (!layout) return
 
-      this.stationLabelGroup.addLayer(this.buildStationNameLabelMarker(entry, width, height))
+      if (!skipCollision) placed.push(layout.box)
+      this.stationLabelGroup.addLayer(this.buildStationNameLabelMarker(entry, width, height, layout.iconAnchor))
     })
   }
 
-  buildStationNameLabelMarker(entry, width, height) {
+  // Same route, same name, opposite (or nearby) stops: one label when zoomed
+  // out. Opposite-kerb labels are parked on outer sides of the road, so box
+  // collision never drops the twin — merge by distance instead.
+  dedupeNearbyBidirectionalStationLabels(candidates) {
+    if (!this.map || candidates.length < 2) return candidates
+
+    const zoom = this.map.getZoom() ?? 0
+    if (zoom >= STATION_LABEL_PAIR_KEEP_BOTH_ZOOM) return candidates
+
+    const mergePx = Math.max(
+      STATION_LABEL_PAIR_MERGE_PX,
+      this.metersToContainerPixels(STATION_LABEL_PAIR_MERGE_METERS, candidates[0]?.latlng) || 0
+    )
+    const kept = []
+    const used = new Set()
+
+    candidates.forEach((entry, index) => {
+      if (used.has(index)) return
+
+      const point = this.map.latLngToContainerPoint(entry.latlng)
+      let best = entry
+      let count = 1
+      let sumX = point.x
+      let sumY = point.y
+
+      for (let otherIndex = index + 1; otherIndex < candidates.length; otherIndex += 1) {
+        if (used.has(otherIndex)) continue
+        const other = candidates[otherIndex]
+        if (other.name !== entry.name) continue
+        if (entry.routeId && other.routeId && entry.routeId !== other.routeId) continue
+
+        const otherPoint = this.map.latLngToContainerPoint(other.latlng)
+        if (Math.hypot(point.x - otherPoint.x, point.y - otherPoint.y) > mergePx) continue
+
+        used.add(otherIndex)
+        count += 1
+        sumX += otherPoint.x
+        sumY += otherPoint.y
+        if ((other.priority || 0) > (best.priority || 0)) best = other
+      }
+
+      if (count > 1) {
+        const mid = this.map.containerPointToLatLng([ sumX / count, sumY / count ])
+        best = { ...best, latlng: mid, paired: true }
+      }
+      kept.push(best)
+    })
+
+    return kept
+  }
+
+  metersToContainerPixels(meters, latlng) {
+    if (!this.map || !(meters > 0) || !latlng) return 0
+
+    const lat = Number(latlng.lat)
+    if (!Number.isFinite(lat)) return 0
+    const mpp = 156543.03392 * Math.cos((lat * Math.PI) / 180) / (2 ** (this.map.getZoom() ?? 0))
+    if (!(mpp > 0)) return 0
+    return meters / mpp
+  }
+
+  // Place labels beside the stroke (perpendicular to local route bearing), not on it.
+  // Paired opposite-kerb labels sit on the road centreline — park above/below.
+  stationLabelSideForEntry(entry) {
+    if (entry?.paired) {
+      const bearing = this.stationLabelRouteBearing(entry)
+      if (bearing == null) return "above"
+      const rad = bearing * Math.PI / 180
+      return Math.abs(Math.cos(rad)) >= Math.abs(Math.sin(rad)) ? "above" : "right"
+    }
+
+    const bearing = this.stationLabelRouteBearing(entry)
+    if (bearing == null) return "right"
+
+    const perp = (bearing + 90) % 360
+    const rad = perp * Math.PI / 180
+    const east = Math.sin(rad)
+    const north = Math.cos(rad)
+    if (Math.abs(east) >= Math.abs(north)) return east >= 0 ? "right" : "left"
+    return north >= 0 ? "above" : "below"
+  }
+
+  stationLabelRouteBearing(entry) {
+    const lines = this.routeTracksByRouteId?.[entry.routeId] || []
+    if (!lines.length || !entry.latlng) return null
+
+    const point = [ entry.latlng.lng, entry.latlng.lat ]
+    let bestBearing = null
+    let bestDistance = Infinity
+
+    lines.forEach((coordinates) => {
+      if (!Array.isArray(coordinates) || coordinates.length < 2) return
+      const index = this.nearestSegmentIndexOnLine(coordinates, point)
+      const start = coordinates[index]
+      const end = coordinates[Math.min(coordinates.length - 1, index + 1)]
+      if (!start || !end) return
+      const projected = this.projectOnSegmentCoordinates(point, start, end)
+      const distance = this.planarDistanceSquared(projected, point)
+      if (distance >= bestDistance) return
+      bestDistance = distance
+      bestBearing = this.bearingDegrees(start[1], start[0], end[1], end[0])
+    })
+
+    return bestBearing
+  }
+
+  stationLabelLayout(side, width, height, point, gap = 16) {
+    switch (side) {
+      case "left":
+        return {
+          iconAnchor: [ width + gap, height / 2 ],
+          box: {
+            left: point.x - gap - width,
+            right: point.x - gap,
+            top: point.y - (height / 2),
+            bottom: point.y + (height / 2)
+          }
+        }
+      case "above":
+        return {
+          iconAnchor: [ width / 2, height + gap ],
+          box: {
+            left: point.x - (width / 2),
+            right: point.x + (width / 2),
+            top: point.y - gap - height,
+            bottom: point.y - gap
+          }
+        }
+      case "below":
+        return {
+          iconAnchor: [ width / 2, -gap ],
+          box: {
+            left: point.x - (width / 2),
+            right: point.x + (width / 2),
+            top: point.y + gap,
+            bottom: point.y + gap + height
+          }
+        }
+      case "right":
+      default:
+        return {
+          iconAnchor: [ -gap, height / 2 ],
+          box: {
+            left: point.x + gap,
+            right: point.x + gap + width,
+            top: point.y - (height / 2),
+            bottom: point.y + (height / 2)
+          }
+        }
+    }
+  }
+
+  buildStationNameLabelMarker(entry, width, height, iconAnchor = [ -12, height / 2 ]) {
     const L = window.L
 
     return L.marker(entry.latlng, {
@@ -8780,7 +10106,7 @@ export default class extends Controller {
         className: "station-name-label-icon",
         html: `<span class="station-name-label">${this.escapeHtml(entry.name)}</span>`,
         iconSize: [ width, height ],
-        iconAnchor: [ -8, height / 2 ]
+        iconAnchor
       })
     })
   }
@@ -9031,8 +10357,31 @@ export default class extends Controller {
     return 6
   }
 
+  stationMarkersVisibleAtZoom() {
+    return (this.map?.getZoom() ?? STATION_MARKER_MIN_ZOOM) >= STATION_MARKER_MIN_ZOOM
+  }
+
+  // Zoomed out, stations are noise: hide their markers and the transfer
+  // lines / ovals that sit between them.
+  syncStationMarkerVisibility() {
+    if (!this.map) return
+
+    const visible = this.stationMarkersVisibleAtZoom()
+    if (this.stationMarkersShown === visible) return
+
+    this.stationMarkersShown = visible
+    const pane = this.map.getPane(this.stationMarkerPane)
+    if (pane) pane.style.display = visible ? "" : "none"
+    ;[ this.outOfStationTransferGroup, this.crossSystemInStationTransferGroup, this.inStationTransferGroup ].forEach((group) => {
+      if (!group) return
+      if (visible && !this.map.hasLayer(group)) group.addTo(this.map)
+      else if (!visible && this.map.hasLayer(group)) this.map.removeLayer(group)
+    })
+  }
+
   handleStationCanvasClick(event) {
     const L = window.L
+    if (!this.stationMarkersVisibleAtZoom()) return
     const renderer = this.map?._paneRenderers?.[this.stationMarkerPane]
     if (!L || !(renderer instanceof L.Canvas)) return
     if (this.map.dragging?.moved?.()) return
@@ -9083,6 +10432,7 @@ export default class extends Controller {
     if (!name) return
 
     const ref = feature.properties?.ref
+    const isAirport = this.isAirportFeature(feature)
     const line = DANHAI_LAYER_IDS.has(routeId)
       ? (feature.properties?.line || (
         routeId === "danhai_lanhai" ? this.t("sections.lanhai") : this.t("sections.lushan")
@@ -9090,7 +10440,10 @@ export default class extends Controller {
       : routeId === "taoyuan_airport_skytrain"
         ? this.skytrainLineLabel(feature)
         : feature.properties?.line
-    const label = ref && !this.findRoute(routeId)?.city_id ? `${ref} ${name}` : name
+    const airportCode = feature.properties?.airport_code || ref
+    const label = isAirport
+      ? (airportCode ? `${airportCode} · ${name}` : name)
+      : (ref && !this.findRoute(routeId)?.city_id ? `${ref} ${name}` : name)
     const subtitle = line ? `<br><span style="opacity:0.8">${line}</span>` : ""
     const terminalLabel = this.terminalStationLabel(feature)
     const terminalNote = terminalLabel ? `<br><span style="opacity:0.8">${terminalLabel}</span>` : ""
@@ -9125,7 +10478,10 @@ export default class extends Controller {
       feature.properties?.passenger_service === false
       ? `<br><span style="opacity:0.8">${this.t("popup.no_passenger")}</span>`
       : ""
-    const popup = `<strong>${this.escapeHtml(label)}</strong>${subtitle}${terminalNote}${boardingRoleNote}${boardingAreaNote}${noPassengerServiceNote}${directionNote}${transferNote}${expressNote}`
+    const airportKindNote = isAirport
+      ? `<br><span style="opacity:0.8">${this.t("explore.airport_kind")}</span>`
+      : ""
+    const popup = `<strong>${this.escapeHtml(label)}</strong>${subtitle}${airportKindNote}${terminalNote}${boardingRoleNote}${boardingAreaNote}${noPassengerServiceNote}${directionNote}${transferNote}${expressNote}`
     const isBus = this.routeIsBus(routeId)
 
     layer.bindPopup(() => {
@@ -9135,8 +10491,12 @@ export default class extends Controller {
       }
 
       return popup
-    }, { maxWidth: 420, className: "station-popup" })
+    }, { maxWidth: 420, className: isAirport ? "airport-popup" : "station-popup" })
     layer.on("popupopen", () => {
+      // Airports are endpoints on a flight arc — keep the name popup only.
+      // Schedule lives in the route inspector details tab.
+      if (isAirport) return
+
       if (ref) {
         this.openStationBoard({ routeId, ref, name })
         // Float panel carries the full board; close the brief name popup.
@@ -9160,12 +10520,9 @@ export default class extends Controller {
     const route = this.findRoute(routeId)
     const name = this.escapeHtml(this.routeDisplayName(route) || routeId)
     const termini = this.escapeHtml(this.busTerminiLabel(route))
-    const href = `/routes/${encodeURIComponent(routeId)}`
-    const actionLabel = this.escapeHtml(this.t("popup.open_route_map"))
     const popup = `
       <div class="map-route-popup">
         <span class="map-route-popup__name">${name}${termini ? ` <span class="route-termini">${termini}</span>` : ""}</span>
-        <a class="map-route-popup__action" href="${href}" data-turbo-frame="_top">${actionLabel}</a>
       </div>
     `
 
@@ -9258,9 +10615,13 @@ export default class extends Controller {
 
     panel.dataset.routeId = route.id
     const rows = this.routeInfoDetailRows(route, route.id)
+    const mode = this.routeTransportMode(route.id)
+    const waterAir = mode === "ferry" || mode === "flight"
     const details = route.city_id
       ? `<div class="bus-route-details" data-bus-route-details="${this.escapeHtml(route.id)}"><p class="bus-route-details__status">${this.escapeHtml(this.t("bus_detail.loading"))}</p></div>`
-      : ""
+      : waterAir
+        ? `<div class="bus-route-details" data-water-air-route-details="${this.escapeHtml(route.id)}"><p class="bus-route-details__status">${this.escapeHtml(this.t("water_air_detail.loading"))}</p></div>`
+        : ""
     const staticNotes = [
       this.busOneWayLabel(route),
       this.busServiceNoteLabel(route),
@@ -9278,6 +10639,104 @@ export default class extends Controller {
       ${details}
     </div>`
     if (route.city_id) this.loadBusRouteDetails(route.id, panel)
+    else if (waterAir) this.loadWaterAirRouteDetails(route.id, panel)
+  }
+
+  async loadWaterAirRouteDetails(routeId, panel) {
+    this.waterAirRouteDetailsCache ||= {}
+    const host = () => panel.querySelector(`[data-water-air-route-details="${CSS.escape(routeId)}"]`)
+
+    try {
+      this.waterAirRouteDetailsCache[routeId] ||= fetch(`/api/water_air_route_details?route_id=${encodeURIComponent(routeId)}`)
+        .then((response) => {
+          if (!response.ok) throw new Error(`water/air route details ${response.status}`)
+          return response.json()
+        })
+      const details = await this.waterAirRouteDetailsCache[routeId]
+      const target = host()
+      if (!target) return
+      if (details?.error) delete this.waterAirRouteDetailsCache[routeId]
+      target.innerHTML = this.renderWaterAirRouteDetails(details)
+    } catch (_error) {
+      delete this.waterAirRouteDetailsCache[routeId]
+      const target = host()
+      if (target) target.innerHTML = `<p class="bus-route-details__status">${this.escapeHtml(this.t("water_air_detail.error"))}</p>`
+    }
+  }
+
+  renderWaterAirRouteDetails(details) {
+    const esc = (value) => this.escapeHtml(String(value ?? ""))
+    const en = this.isEnglishLocale()
+    if (!details || details.error) {
+      return `<p class="bus-route-details__status">${esc(this.t("water_air_detail.unavailable"))}</p>`
+    }
+
+    const labelFor = (entry) => {
+      if (!entry) return ""
+      return en ? (entry.en || entry.zh || "") : (entry.zh || entry.en || "")
+    }
+    const section = (title, body) => body
+      ? `<section class="bus-route-details__section"><h4>${esc(title)}</h4>${body}</section>`
+      : ""
+
+    const operator = en
+      ? (details.operator_en || details.operator)
+      : (details.operator || details.operator_en)
+    const operatorRow = operator
+      ? `<div class="bus-route-details__row"><span>${esc(operator)}${details.airline_code ? ` (${esc(details.airline_code)})` : ""}</span></div>`
+      : ""
+
+    const headways = (details.headways || []).map((row) => {
+      const ride = row.ride_minutes_legs?.length
+        ? esc(this.t("water_air_detail.ride_legs", { minutes: row.ride_minutes_legs.join("+") }))
+        : row.ride_minutes
+          ? esc(this.t("water_air_detail.ride", { minutes: row.ride_minutes }))
+          : ""
+      return `<div class="bus-route-details__row"><span>${esc(labelFor(row.direction_label))} · ${esc(labelFor(row.calendar_label))}</span><span>${esc(row.start)}–${esc(row.end)} ${esc(this.t("water_air_detail.every", { minutes: row.every }))}${ride ? ` · ${ride}` : ""}</span></div>`
+    }).join("")
+
+    const isFlight = details.mode === "flight"
+    const tripsByDirection = {}
+    ;(details.trips || []).forEach((row) => {
+      const key = isFlight ? String(row.direction || "both") : `${row.direction}|${row.calendar}`
+      tripsByDirection[key] ||= { direction: row.direction_label, calendar: row.calendar_label, rows: [] }
+      tripsByDirection[key].rows.push(row)
+    })
+    const trips = Object.values(tripsByDirection).map((group) => {
+      const title = isFlight
+        ? labelFor(group.direction)
+        : `${labelFor(group.direction)} · ${labelFor(group.calendar)}`
+      const lines = group.rows.map((row) => {
+        if (isFlight) {
+          const line = en ? (row.line_en || row.line_zh) : (row.line_zh || row.line_en)
+          const fallback = [
+            row.flight,
+            [ String(row.dep || row.times?.[0] || "").replaceAll(":", ""),
+              String(row.arr || row.times?.[1] || "").replaceAll(":", "") ].filter(Boolean).join("->"),
+            labelFor(row.calendar_label)
+          ].filter(Boolean).join(" ")
+          return `<li class="bus-route-details__flight-line">${esc(line || fallback)}</li>`
+        }
+
+        const flight = row.flight ? `<span class="bus-route-details__flight">${esc(row.flight)}</span> ` : ""
+        return `<li>${flight}${esc(row.dep || row.times?.[0] || "")} → ${esc(row.arr || row.times?.[1] || "")}</li>`
+      }).join("")
+      const count = isFlight
+        ? ""
+        : `<span>${esc(this.t("water_air_detail.trip_count", { count: group.rows.length }))}</span>`
+      return `<div class="bus-route-details__trip-group"><div class="bus-route-details__row"><span>${esc(title)}</span>${count}</div><ul>${lines}</ul></div>`
+    }).join("")
+
+    const source = details.source
+      ? `<p class="bus-route-details__note">${esc(details.source)}</p>`
+      : ""
+
+    return [
+      section(this.t("water_air_detail.operator"), operatorRow),
+      isFlight ? "" : section(this.t("water_air_detail.headways"), headways),
+      section(this.t(isFlight ? "water_air_detail.flights" : "water_air_detail.trips"), trips),
+      source
+    ].join("")
   }
 
   async loadBusRouteDetails(routeId, panel) {
@@ -9393,9 +10852,21 @@ export default class extends Controller {
       (fare.pricing ? this.t(`bus_detail.pricing_${fare.pricing}`) : "")
     if (method) fareLines.push(esc(method))
     if (fare.prices?.length) {
-      fareLines.push(fare.prices
-        .map((price) => `${esc(this.t(`bus_detail.fare_classes.${price.fare_class}`))} ${esc(price.price)}`)
-        .join(" · ") + ` ${esc(this.t("bus_detail.currency"))}`)
+      const byClass = new Map()
+      fare.prices.forEach((price) => {
+        const list = byClass.get(price.fare_class) || []
+        list.push(price)
+        byClass.set(price.fare_class, list)
+      })
+      fareLines.push([ ...byClass.entries() ].map(([ klass, rows ]) => {
+        const label = this.t(`bus_detail.fare_classes.${klass}`)
+        const cash = rows.find((row) => row.payment === "cash" || !row.payment)
+        const card = rows.find((row) => row.payment === "card")
+        if (card && cash && Number(card.price) !== Number(cash.price)) {
+          return `${esc(label)} ${esc(this.t("bus_detail.card_cash_prices", { card: card.price, cash: cash.price }))}`
+        }
+        return `${esc(label)} ${esc(cash?.price ?? card?.price)}`
+      }).join(" · ") + ` ${esc(this.t("bus_detail.currency"))}`)
     }
     if (fare.adult_range?.length === 2) {
       const [ min, max ] = fare.adult_range
@@ -9462,8 +10933,9 @@ export default class extends Controller {
       const via = this.escapeHtml(route.via || "")
       const active = routeId === primaryRouteId ? " is-primary" : ""
       const meta = [ operator, via ].filter(Boolean).join(" · ")
+      const effectiveTrips = this.frequencyTrips(route)
       const shade = route.city_id
-        ? ` data-frequency-swatch="1" data-frequency-color="${this.escapeHtml(baseColor)}"${route.color_2 ? ` data-frequency-color-2="${this.escapeHtml(route.color_2)}"` : ""} data-frequency-city="${this.escapeHtml(route.city_id)}"${route.daily_trips != null && route.daily_trips !== "" ? ` data-frequency-trips="${this.escapeHtml(String(route.daily_trips))}"` : ""}`
+        ? ` data-frequency-swatch="1" data-frequency-color="${this.escapeHtml(baseColor)}"${route.color_2 ? ` data-frequency-color-2="${this.escapeHtml(route.color_2)}"` : ""} data-frequency-city="${this.escapeHtml(route.city_id)}"${route.daily_trips != null && route.daily_trips !== "" ? ` data-frequency-weekday-trips="${this.escapeHtml(String(route.daily_trips))}"` : ""}${route.holiday_trips != null && route.holiday_trips !== "" ? ` data-frequency-holiday-trips="${this.escapeHtml(String(route.holiday_trips))}"` : ""}${effectiveTrips > 0 ? ` data-frequency-trips="${this.escapeHtml(String(effectiveTrips))}"` : ""}`
         : ""
       return `<button type="button" class="route-overlap-card${active}" data-overlap-route="${this.escapeHtml(routeId)}">
         <span class="route-overlap-card__meta">
@@ -9504,8 +10976,14 @@ export default class extends Controller {
   routeOperatorLabel(route) {
     if (!route) return ""
     const names = this.isEnglishLocale()
-      ? [ route.operator_en || route.operator, route.operator_2_en || route.operator_2 ]
-      : [ route.operator || route.operator_en, route.operator_2 || route.operator_2_en ]
+      ? [
+        route.operator_en || route.operator || route.airline_en || route.airline,
+        route.operator_2_en || route.operator_2
+      ]
+      : [
+        route.operator || route.operator_en || route.airline || route.airline_en,
+        route.operator_2 || route.operator_2_en
+      ]
     const sep = this.isEnglishLocale() ? ", " : "、"
     return names.filter(Boolean).join(sep)
   }
@@ -9513,11 +10991,31 @@ export default class extends Controller {
   busTerminiLabel(route) {
     if (!route?.city_id) return ""
 
-    const from = this.localizedName(route.departure, route.departure_en)
-    const to = this.localizedName(route.destination, route.destination_en)
+    const from = this.normalizeBusTerminusName(
+      this.localizedName(route.departure, route.departure_en)
+    )
+    const to = this.normalizeBusTerminusName(
+      this.localizedName(route.destination, route.destination_en)
+    )
     if (!from || !to || from === to) return from || ""
 
     return this.isEnglishLocale() ? `${from} – ${to}` : `${from}－${to}`
+  }
+
+  // Display-only terminus aliases (stop poles / TDX names stay unchanged).
+  normalizeBusTerminusName(name) {
+    let text = String(name || "")
+    if (!text) return text
+
+    // 南港花園社區一/二/… are the same terminus for display; drop the unit number.
+    text = text
+      .replace(/^南港花園社區[一二三四五六七八九十\d]+$/u, "南港花園社區")
+      .replace(/^Nangang Garden Community\s*[0-9IVXivx]+$/i, "Nangang Garden Community")
+      .replace(/^NanGang Public Housing\s*[0-9IVXivx]+$/i, "Nangang Garden Community")
+    // Buses that TDX ends at 萬坪公園 serve the Banqiao MRT side for riders.
+    if (text === "萬坪公園") return "捷運板橋站"
+    if (/^Wanping Park$/i.test(text)) return "MRT Banqiao Sta."
+    return text
   }
 
   busRouteTerminalLabels(routeId) {
@@ -9680,7 +11178,6 @@ export default class extends Controller {
 
   refreshLocalFleet({ now = performance.now(), resync = false } = {}) {
     if (!this.simulationAt) return
-    this.syncRelaxDaylight()
 
     const date = this.simulationDateString()
     if (date && date !== this.scheduleDate) {
@@ -9718,6 +11215,15 @@ export default class extends Controller {
   }
 
   placeVehicleOnPath(vehicle, atMin) {
+    // Live bus / KLRT / aircraft GPS fixes already carry absolute lat/lng — no timetable path.
+    if (
+      this.isLiveGpsPositionSource(vehicle?.position_source) &&
+      Number.isFinite(Number(vehicle.lat)) &&
+      Number.isFinite(Number(vehicle.lng))
+    ) {
+      return true
+    }
+
     const delayMin = (Number(vehicle.delay_seconds) || 0) / 60
     const clock = Number.isFinite(atMin) ? atMin - delayMin : atMin
     const path = Array.isArray(vehicle.path) ? vehicle.path : null
@@ -10520,7 +12026,6 @@ export default class extends Controller {
       if (fromSync && !this.followMissed) {
         this.followMissed = true
         this.syncFollowBar()
-        this.scheduleRelaxHop()
       }
       return
     }
@@ -10921,6 +12426,13 @@ export default class extends Controller {
   }
 
   vehicleLabel(vehicle) {
+    if (this.isBusVehicle(vehicle)) {
+      const plate = String(vehicle.train_number || vehicle.label || "").trim()
+      if (plate) return plate
+      const route = this.findRoute(vehicle.route_id)
+      return this.routeDisplayName(route) || String(vehicle.route_id || "Bus")
+    }
+
     if (this.isMetroVehicle(vehicle)) {
       const dest = String(vehicle.label || vehicle.destination_name || "").trim()
       if (dest) return dest
@@ -10949,6 +12461,10 @@ export default class extends Controller {
     return systemId.includes("metro") || systemId.endsWith("_lrt") || systemId === "lrt"
   }
 
+  isBusVehicle(vehicle) {
+    return String(vehicle?.system_id || "") === "bus" || Boolean(this.findRoute(vehicle?.route_id)?.city_id)
+  }
+
   isHsrVehicle(vehicle) {
     return vehicle.system_id === "hsr" || vehicle.system_id === "taiwan_hsr" || vehicle.route_id === "taiwan_hsr"
   }
@@ -10974,6 +12490,8 @@ export default class extends Controller {
   }
 
   vehicleBearingDegrees(vehicle, latlng = null) {
+    if (Number.isFinite(Number(vehicle?.azimuth))) return Number(vehicle.azimuth)
+
     const fromCoord = this.stationCoordForRef(vehicle.from_station_ref, vehicle.route_id) ||
       (Number.isFinite(vehicle.from_lat) ? [ vehicle.from_lat, vehicle.from_lng ] : null)
     const toCoord = this.stationCoordForRef(vehicle.to_station_ref, vehicle.route_id) ||
@@ -10988,6 +12506,38 @@ export default class extends Controller {
     }
 
     return this.vehiclePairBearingDegrees(fromCoord, toCoord)
+  }
+
+  isLiveGpsPositionSource(source) {
+    const value = String(source || "")
+    return value === "tdx_gps" || value === "bus_gps" || value === "ibus_gps" ||
+      value === "flightradar24" || value === "marinetraffic" || value === "mot_ais"
+  }
+
+  // Keep aircraft near the standard airway; only large offsets stay off-track.
+  flightPositionAlongCorridor(vehicle, rawLatLng) {
+    const L = window.L
+    if (!L || !rawLatLng) return null
+
+    const tracks = this.vehicleTracksFor(vehicle.route_id)
+    if (!tracks?.length) return rawLatLng
+
+    const snapped = this.nearestPointOnLines(rawLatLng, tracks)
+    if (!snapped) return rawLatLng
+
+    const distance = rawLatLng.distanceTo(snapped)
+    if (!(distance > 0)) return snapped
+    if (distance <= FLIGHT_CORRIDOR_HARD_METERS) return snapped
+    if (distance >= FLIGHT_CORRIDOR_SOFT_METERS) return rawLatLng
+
+    const t = (distance - FLIGHT_CORRIDOR_HARD_METERS) /
+      (FLIGHT_CORRIDOR_SOFT_METERS - FLIGHT_CORRIDOR_HARD_METERS)
+    // Ease toward the raw GPS as the plane leaves the corridor.
+    const eased = t * t
+    return L.latLng(
+      snapped.lat + (rawLatLng.lat - snapped.lat) * eased,
+      snapped.lng + (rawLatLng.lng - snapped.lng) * eased
+    )
   }
 
   trackBearingNear(latlng, tracks) {
@@ -11026,8 +12576,16 @@ export default class extends Controller {
     const L = window.L
     if (!L) return null
 
-    if (Number.isFinite(vehicle.lat) && Number.isFinite(vehicle.lng) && vehicle.position_source === "tdx_gps") {
-      return L.latLng(vehicle.lat, vehicle.lng)
+    if (
+      Number.isFinite(vehicle.lat) &&
+      Number.isFinite(vehicle.lng) &&
+      this.isLiveGpsPositionSource(vehicle.position_source)
+    ) {
+      const raw = L.latLng(vehicle.lat, vehicle.lng)
+      if (vehicle.system_id === "flight" || vehicle.position_source === "flightradar24") {
+        return this.flightPositionAlongCorridor(vehicle, raw) || raw
+      }
+      return raw
     }
 
     const progress = vehicle.progress ?? 0
@@ -11218,7 +12776,10 @@ export default class extends Controller {
       source === "timetable+live" ? this.t("time_scrubber.source_timetable_live") :
       source === "station_timetable+live" ? this.t("time_scrubber.source_station_timetable_live") :
       source === "headway_estimate+live" ? this.t("time_scrubber.source_headway_live") :
-      source === "tdx_gps" ? this.t("time_scrubber.source_gps") :
+      source === "tdx_gps" ? this.t(this.isBusVehicle(vehicle) ? "time_scrubber.source_bus_gps" : "time_scrubber.source_gps") :
+      source === "flightradar24" ? this.t("time_scrubber.source_flight_gps") :
+      source === "marinetraffic" ? this.t("time_scrubber.source_ferry_gps") :
+      source === "mot_ais" ? this.t("time_scrubber.source_ferry_ais") :
       this.t("time_scrubber.source_unknown")
 
     const delaySource = vehicle.delay_source || "none"
@@ -11227,16 +12788,18 @@ export default class extends Controller {
       delaySource === "tdx_metro_liveboard" ? this.t("time_scrubber.source_live_metro") :
       null
 
-    const liveApplied = String(source).includes("live") || source === "tdx_gps" || String(delaySource).startsWith("tdx")
+    const liveApplied = String(source).includes("live") || this.isLiveGpsPositionSource(source) || String(delaySource).startsWith("tdx")
     const note = liveApplied
       ? this.t("time_scrubber.live_note")
       : this.t("time_scrubber.synthetic_note")
 
     const route = this.findRoute(vehicle.route_id)
     const routeName = this.routeDisplayName(route) || vehicle.route_id || "—"
-    const title = this.isMetroVehicle(vehicle)
-      ? (vehicle.label || this.t("time_scrubber.destination", { name: String(vehicle.destination_name || this.t("time_scrubber.no_train")) }))
-      : this.t("time_scrubber.train_number", { number: String(vehicle.train_number || vehicle.label || this.t("time_scrubber.no_train")) })
+    const title = this.isBusVehicle(vehicle)
+      ? this.t("time_scrubber.bus_plate", { number: String(vehicle.train_number || vehicle.label || this.t("time_scrubber.no_train")) })
+      : this.isMetroVehicle(vehicle)
+        ? (vehicle.label || this.t("time_scrubber.destination", { name: String(vehicle.destination_name || this.t("time_scrubber.no_train")) }))
+        : this.t("time_scrubber.train_number", { number: String(vehicle.train_number || vehicle.label || this.t("time_scrubber.no_train")) })
 
     const fromName = this.vehicleStationLabel(vehicle, "from")
     const toName = this.vehicleStationLabel(vehicle, "to")
@@ -11305,7 +12868,7 @@ export default class extends Controller {
     const live = Boolean(liveMeta.applied) || vehicles.some((vehicle) => {
       const source = String(vehicle.position_source || "")
       const delay = String(vehicle.delay_source || "")
-      return source.includes("live") || source === "tdx_gps" || delay.startsWith("tdx")
+      return source.includes("live") || this.isLiveGpsPositionSource(source) || delay.startsWith("tdx")
     })
 
     const scrubberEl = document.querySelector("[data-controller~='time-scrubber']")
@@ -11935,9 +13498,22 @@ export default class extends Controller {
   }
 
   formatBusArrivalEta(row) {
-    if (row.status === "no_service") return this.t("bus.arrivals_no_service")
-    if (row.status === "not_departed" && row.estimate_seconds == null) return this.t("bus.arrivals_not_departed")
-    if (row.estimate_seconds == null) return "—"
+    // Prefer TDX StopStatus codes when present (0 normal … 4 no service today).
+    const code = row.stop_status == null ? null : Number(row.stop_status)
+    if (code === 4) return this.t("bus.arrivals_off_today")
+    if (code === 3) return this.t("bus.arrivals_no_service")
+    if (code === 2) return this.t("bus.arrivals_skipped")
+    if (code === 1 || row.status === "not_departed") {
+      if (row.next_bus_time) return this.t("bus.arrivals_next_bus", { time: row.next_bus_time })
+      return this.t("bus.arrivals_not_departed")
+    }
+    if (row.status === "no_service") return this.t("bus.arrivals_off_today")
+    if (row.status === "skipped") return this.t("bus.arrivals_skipped")
+    if (row.status === "last_passed") return this.t("bus.arrivals_no_service")
+    if (row.estimate_seconds == null) {
+      if (row.next_bus_time) return this.t("bus.arrivals_next_bus", { time: row.next_bus_time })
+      return this.t("bus.arrivals_no_data")
+    }
     if (row.estimate_seconds <= 30 || (row.status === "arriving" && row.estimate_seconds <= 60)) {
       return this.t("bus.arrivals_approaching")
     }
@@ -11959,8 +13535,6 @@ export default class extends Controller {
         ? this.t("sections.inbound")
         : null
     const routeName = route ? this.escapeHtml(this.routeDisplayName(route) || feature?.properties?.line || routeId || "") : ""
-    const href = routeId ? `/routes/${encodeURIComponent(routeId)}` : ""
-    const openLabel = this.escapeHtml(this.t("popup.open_route_map"))
 
     const meta = []
     const platform = (this.isEnglishLocale() && feature?.properties?.platform_en) || feature?.properties?.platform
@@ -11974,17 +13548,12 @@ export default class extends Controller {
     }
     if (directionLabel) meta.push(`<span>${this.escapeHtml(directionLabel)}</span>`)
     if (route && routeName) {
-      meta.push(`<a class="bus-stop-info__route-link" href="${href}" data-turbo-frame="_top" data-route-preview="${this.escapeHtml(routeId)}">${routeName}</a>`)
+      meta.push(`<button type="button" class="bus-stop-info__route-link" data-route-preview="${this.escapeHtml(routeId)}">${routeName}</button>`)
     }
-
-    const action = route
-      ? `<a class="bus-stop-info__action" href="${href}" data-turbo-frame="_top">${openLabel}</a>`
-      : ""
 
     return `<div class="bus-stop-info">
       <div class="bus-stop-info__name">${name}</div>
       ${meta.length ? `<div class="bus-stop-info__meta">${meta.join('<span class="bus-stop-info__sep">·</span>')}</div>` : ""}
-      ${action}
     </div>`
   }
 
@@ -12352,7 +13921,7 @@ export default class extends Controller {
     const route = this.findRoute(routeId)
     const cityId = route?.city_id || feature?.properties?.city_id
     if (!stopUid || !cityId) {
-      host.innerHTML = this.renderBusArrivals([], name, { error: true })
+      host.innerHTML = this.renderBusArrivals([], name, { error: false })
       return
     }
 
@@ -12380,8 +13949,10 @@ export default class extends Controller {
       const data = await response.json()
       const arrivals = Array.isArray(data.arrivals) ? data.arrivals : []
       const platform = this.busStopGroupPlatform(stopGroup)
+      // Prefer empty/no-data over a hard error when the feed answered — buses
+      // and routes may already be visible; "could not load" is misleading.
       host.innerHTML = this.renderBusArrivals(arrivals, name, {
-        error: Boolean(data.error) && arrivals.length === 0,
+        error: false,
         platform
       })
     } catch (error) {
@@ -12551,7 +14122,6 @@ export default class extends Controller {
       const label = this.escapeHtml(this.routeShortLabel(known) || route.ref || route.name || route.id)
       const fullName = this.escapeHtml(this.routeDisplayName(known) || route.name || route.ref || route.id)
       const color = this.escapeHtml(route.color || "#64748B")
-      const href = `/routes/${encodeURIComponent(route.id)}`
       const towardList = (this.isEnglishLocale() && route.toward_en) || route.toward
       const towards = Array.isArray(towardList) ? towardList.filter(Boolean) : []
       const towardJoined = towards.join(this.t("list_sep"))
@@ -12569,7 +14139,7 @@ export default class extends Controller {
         towardText = this.t("bus.route_terminus")
       }
       const toward = towardText ? `<span class="bus-through-routes__toward">${this.escapeHtml(towardText)}</span>` : ""
-      return `<a class="bus-through-routes__chip${active}" href="${href}" data-turbo-frame="_top" data-route-preview="${this.escapeHtml(route.id)}" style="--route-color:${color}" title="${fullName}">${label}${toward}</a>`
+      return `<button type="button" class="bus-through-routes__chip${active}" data-route-preview="${this.escapeHtml(route.id)}" style="--route-color:${color}" title="${fullName}">${label}${toward}</button>`
     }).join("")
 
     return `<div class="bus-through-routes">
@@ -12580,15 +14150,15 @@ export default class extends Controller {
   }
 
   async showBusThroughRoute(routeId) {
-    if (!(await this.previewRoute(routeId))) this.visitRouteMap(routeId)
+    if (!(await this.previewRoute(routeId))) await this.openRouteDetail(routeId)
+    else await this.inspectRoute(routeId)
   }
 
-  // Plain clicks on route names stay on the map and show the stops preview;
-  // modifier clicks keep the link so the full route page can open in a new tab.
+  // Route name / through-route chips open the right-hand inspector on the map.
   handleRoutePreviewClick(event) {
     if (event.defaultPrevented || event.button !== 0) return
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    const link = event.target.closest?.("a[data-route-preview]")
+    const link = event.target.closest?.("[data-route-preview]")
     if (!link || !this.element.contains(link)) return
     const routeId = link.dataset.routePreview
     if (!this.mapReady || !this.findRoute(routeId)) return
@@ -12596,7 +14166,7 @@ export default class extends Controller {
     event.preventDefault()
     event.stopPropagation()
     if (this.element.classList.contains("map-split-layout--layers-open")) this.closeMobileLayers()
-    void this.previewRoute(routeId)
+    void this.showBusThroughRoute(routeId)
   }
 
   async previewRoute(routeId) {
@@ -12709,11 +14279,18 @@ export default class extends Controller {
       if (this.stationBoardRouteIds(routeId).every((id) => this.snapshotHasTrips(id))) return
     }
 
+    // Prefer local snapshot when the server has nothing (ferry / headway lines).
+    if (fallback.length === 0) {
+      await this.ensureScheduleSnapshots(this.stationBoardRouteIds(routeId))
+    }
+
     const stops = await this.fetchStationBoard(ref, routeId)
     if (stops == null) return
 
-    const rows = stops.length > 0 ? stops : fallback
-    host.innerHTML = this.renderStationBoard(rows, stationName, { loading: rows.length === 0 })
+    const local = this.stationBoardRows(ref, routeId)
+    const rows = stops.length > 0 ? stops : (local.length > 0 ? local : fallback)
+    // Fetch finished — never leave the board stuck on 「載入時刻表…」.
+    host.innerHTML = this.renderStationBoard(rows, stationName)
     this.bindStationBoardActions(host)
   }
 
@@ -12732,7 +14309,11 @@ export default class extends Controller {
         const value = event.currentTarget.value
         if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return
         this.stationBoardDate = value
-        if (this.stationBoardPeriod === "upcoming") this.stationBoardPeriod = "all"
+        if (this.stationBoardPeriod === "upcoming") {
+          const minutes = Number.isFinite(this.stationBoardMinutes) ? this.stationBoardMinutes : 9 * 60
+          const match = BOARD_PERIODS.find((item) => item.from != null && minutes >= item.from && minutes < item.until)
+          this.stationBoardPeriod = match?.id || "morning"
+        }
         this.reloadOpenStationBoards()
       })
       dateInput.addEventListener("mousedown", (event) => event.stopPropagation())
@@ -12877,12 +14458,60 @@ export default class extends Controller {
     this.hydrateBusStopPopup(panel, feature, routeId, name)
   }
 
+  openAirportBoard({ routeId, ref, name, feature = null }) {
+    this.ensureExploreUi()
+    const panel = this.stationBoardEl
+    if (!panel) return
+    panel.hidden = false
+    this.clearBusStopGroupHighlight()
+
+    const route = this.findRoute(routeId)
+    const airportCode = feature?.properties?.airport_code ||
+      feature?.properties?.ref ||
+      ref ||
+      ""
+    const routeName = this.routeDisplayName(route) || feature?.properties?.line || ""
+    const tabInfo = this.escapeHtml(this.t("explore.tab_airport_info"))
+
+    panel.innerHTML = `
+      <div class="map-float-panel__head">
+        <strong>${this.escapeHtml(name || airportCode || "")}</strong>
+        <div class="map-float-panel__head-actions">
+          <button type="button" class="map-float-panel__text-action" data-street-view-open>${this.escapeHtml(this.t("explore.street_view"))}</button>
+          <button type="button" class="map-float-panel__close" data-station-board-close>&times;</button>
+        </div>
+      </div>
+      <div class="station-panel__tabs" role="tablist">
+        <button type="button" class="station-panel__tab is-active" role="tab" aria-selected="true" data-station-tab="info">${tabInfo}</button>
+      </div>
+      <div class="station-panel__pane" data-station-pane="info">
+        <div class="airport-panel" data-airport-panel data-ref="${this.escapeHtml(ref || "")}" data-route="${this.escapeHtml(routeId || "")}">
+          <p class="airport-panel__kind">${this.escapeHtml(this.t("explore.airport_kind"))}</p>
+          ${airportCode ? `<p class="airport-panel__code">${this.escapeHtml(this.t("explore.airport_code", { code: airportCode }))}</p>` : ""}
+          ${routeName ? `<p class="airport-panel__route">${this.escapeHtml(this.t("explore.airport_route", { name: routeName }))}</p>` : ""}
+          <p class="airport-panel__hint">${this.escapeHtml(this.t("explore.airport_flights_hint"))}</p>
+        </div>
+      </div>
+    `
+    panel.querySelector("[data-station-board-close]")?.addEventListener("click", () => {
+      panel.hidden = true
+    })
+    panel.querySelector("[data-street-view-open]")?.addEventListener("click", () => {
+      this.openStreetViewFromStation({ routeId, ref, name, title: name })
+    })
+  }
+
   openStationBoard({ routeId, ref, name }) {
     this.ensureExploreUi()
     const panel = this.stationBoardEl
     if (!panel) return
     panel.hidden = false
     this.clearBusStopGroupHighlight()
+
+    if (this.routeIsFlight(routeId)) {
+      this.openAirportBoard({ routeId, ref, name })
+      return
+    }
 
     const tabTimetable = this.escapeHtml(this.t("explore.tab_timetable"))
     const tabInfo = this.escapeHtml(this.t("explore.tab_station_info"))
@@ -13178,9 +14807,88 @@ export default class extends Controller {
   writeShareUrl() {
     if (!this.map || this.applyingShare || this.suppressShareUrl) return
     this.persistMapCamera()
+    this.persistLayerState()
     const next = this.shareUrlPath()
     const current = `${window.location.pathname}${window.location.search}`
     if (next !== current) window.history.replaceState({}, "", next)
+  }
+
+  // Session-scoped so a language toggle reload keeps checked routes / follow.
+  // URL share params still win when present (copied links).
+  persistLayerState() {
+    if (!this.mapReady || this.booting || this.applyingShare) return
+
+    try {
+      const encoded = this.encodeShareLayers({ uncapped: true })
+      const follow = String(this.followedTrainNumber || "").trim() || this.followedVehicleKey || null
+      window.sessionStorage?.setItem(MAP_LAYER_STATE_STORAGE_KEY, JSON.stringify({
+        routes: encoded.routes,
+        busGroups: encoded.busGroups,
+        selectedRouteId: this.selectedRouteId || null,
+        transportMode: this.transportMode || null,
+        follow
+      }))
+    } catch (_error) {
+      // ignore quota / private-mode failures
+    }
+  }
+
+  readStoredLayerState() {
+    try {
+      const raw = window.sessionStorage?.getItem(MAP_LAYER_STATE_STORAGE_KEY)
+      const parsed = raw ? JSON.parse(raw) : null
+      if (!parsed || typeof parsed !== "object") return null
+      return {
+        routes: Array.isArray(parsed.routes) ? parsed.routes.filter(Boolean) : [],
+        busGroups: Array.isArray(parsed.busGroups) ? parsed.busGroups.filter(Boolean) : [],
+        selectedRouteId: parsed.selectedRouteId ? String(parsed.selectedRouteId) : null,
+        transportMode: TRANSPORT_MODES.includes(parsed.transportMode) ? parsed.transportMode : null,
+        follow: parsed.follow ? String(parsed.follow) : null
+      }
+    } catch (_error) {
+      return null
+    }
+  }
+
+  mergeStoredLayerStateIntoShare() {
+    // Only replay after a language-toggle reload — not on a fresh visit or
+    // ?route= / share deep link (URL params still win when present).
+    let localeReload = false
+    try {
+      localeReload = window.sessionStorage?.getItem(MAP_LOCALE_RELOAD_FLAG) === "1"
+      if (localeReload) window.sessionStorage.removeItem(MAP_LOCALE_RELOAD_FLAG)
+    } catch (_error) {
+      localeReload = false
+    }
+    if (!localeReload) return
+
+    const stored = this.readStoredLayerState()
+    if (!stored) return
+
+    const share = this.pendingShare || {}
+    const hasUrlLayers = (share.routes?.length || 0) > 0 || (share.busGroups?.length || 0) > 0
+    this.pendingShare = {
+      ...share,
+      routes: hasUrlLayers ? share.routes : stored.routes,
+      busGroups: hasUrlLayers ? share.busGroups : stored.busGroups,
+      follow: share.follow || stored.follow || null
+    }
+    this.pendingRestoreSelectedRouteId = !this.initialRouteIdValue && !new URLSearchParams(window.location.search).get("route")
+      ? stored.selectedRouteId
+      : null
+  }
+
+  async restoreSelectedRouteAfterBoot() {
+    const routeId = this.pendingRestoreSelectedRouteId
+    this.pendingRestoreSelectedRouteId = null
+    if (!routeId || !this.findRoute(routeId)) return
+    if (this.selectedRouteId === routeId) return
+
+    try {
+      await this.inspectRoute(routeId)
+    } catch (_error) {
+      // ignore — layer restore already succeeded
+    }
   }
 
   // The live address bar only keeps the viewport; simulation time, visible
@@ -13221,7 +14929,7 @@ export default class extends Controller {
     return query ? `${path}?${query}` : path
   }
 
-  encodeShareLayers() {
+  encodeShareLayers({ uncapped = false } = {}) {
     const visible = this.visibleRouteLayerIds()
     const coveredBusIds = new Set()
     const busGroups = []
@@ -13250,167 +14958,14 @@ export default class extends Controller {
       routes.push(routeId)
     })
 
-    // Never dump thousands of bus ids into the address bar.
+    // Never dump thousands of bus ids into the address bar; session restore
+    // may keep the full list so a locale toggle does not drop checked routes.
     const rail = routes.filter((routeId) => !this.findRoute(routeId)?.city_id)
     const bus = routes.filter((routeId) => this.findRoute(routeId)?.city_id)
     return {
       busGroups,
-      routes: [ ...rail, ...bus.slice(0, BUS_SHARE_ROUTE_CAP) ]
+      routes: uncapped ? [ ...rail, ...bus ] : [ ...rail, ...bus.slice(0, BUS_SHARE_ROUTE_CAP) ]
     }
-  }
-
-  async loadCrossings() {
-    try {
-      const data = await this.fetchGeoJSON("/geojson/level_crossings.json")
-      this.crossingFeatures = Array.isArray(data?.features) ? data.features : []
-    } catch (_error) {
-      this.crossingFeatures = []
-    }
-  }
-
-  toggleCrossings() {
-    this.crossingsVisible = !this.crossingsVisible
-    this.syncCrossingLayer()
-    this.syncExploreToolState()
-  }
-
-  syncCrossingLayer() {
-    if (!this.map || !this.crossingGroup) return
-    this.crossingGroup.clearLayers()
-    if (!this.crossingsVisible) {
-      if (this.map.hasLayer(this.crossingGroup)) this.map.removeLayer(this.crossingGroup)
-      return
-    }
-
-    const L = window.L
-    this.crossingFeatures.forEach((feature) => {
-      const coords = feature.geometry?.coordinates
-      if (!Array.isArray(coords) || coords.length < 2) return
-      const marker = L.circleMarker([ coords[1], coords[0] ], {
-        radius: 5,
-        color: "#b45309",
-        weight: 1.5,
-        fillColor: "#fbbf24",
-        fillOpacity: 0.9
-      })
-      marker.bindPopup(() => this.crossingPopupHtml(feature), { maxWidth: 300 })
-      marker.on("popupopen", () => this.bindStationBoardActions(marker.getPopup()?.getElement()))
-      this.crossingGroup.addLayer(marker)
-    })
-    if (!this.map.hasLayer(this.crossingGroup)) this.crossingGroup.addTo(this.map)
-  }
-
-  crossingPopupHtml(feature) {
-    const name = feature.properties?.name || this.t("explore.crossing")
-    const routeId = feature.properties?.route_id
-    const [ lng, lat ] = feature.geometry?.coordinates || []
-    const rows = this.crossingPassRows(routeId, { lat, lng })
-    const list = rows.length
-      ? rows.map((row) => {
-        const mins = Math.max(0, Math.round(row.wait))
-        return `<button type="button" class="station-board__row" data-follow-trip="${this.escapeHtml(row.id)}" data-follow-train="${this.escapeHtml(row.train_number || "")}" data-follow-route="${this.escapeHtml(row.route_id)}">
-          <span>${this.escapeHtml(row.train_number || row.destination_name || "")}</span>
-          <span>${mins}${this.escapeHtml(this.t("explore.minutes_short"))}</span>
-        </button>`
-      }).join("")
-      : `<div class="station-board__empty">${this.escapeHtml(this.t("explore.board_empty"))}</div>`
-
-    return `<div class="station-board">
-      <div class="station-board__title">${this.escapeHtml(name)}</div>
-      <div class="station-board__note">${this.escapeHtml(this.t("explore.timetable_estimate"))}</div>
-      ${list}
-    </div>`
-  }
-
-  // Timetable-estimated passes of `point` ({ lat, lng }) on a route: each hop is
-  // projected on its own track line so branch-line crossings work too.
-  crossingPassRows(routeId, point, windowMinutes = STATION_BOARD_MINUTES, maxOffsetKm = CROSSING_MAX_OFFSET_KM) {
-    const atMin = this.minutesSinceMidnightFromIso(this.simulationAt)
-    if (!Number.isFinite(atMin) || !Number.isFinite(point?.lat) || !Number.isFinite(point?.lng)) return []
-
-    const snap = this.scheduleSnapshots[routeId]
-    if (!snap) return []
-
-    const projections = new Map()
-    const projectOn = (chainage) => {
-      if (!projections.has(chainage)) projections.set(chainage, nearestProjection(chainage, point.lng, point.lat))
-      return projections.get(chainage)
-    }
-
-    const rows = []
-    snap.trips?.forEach((trip) => {
-      const path = trip.path || []
-      for (let i = 0; i < path.length - 1; i += 1) {
-        const hop = this.hopChainageFor(routeId, path[i].r, path[i + 1].r)
-        if (!hop) continue
-        const projection = projectOn(hop.chainage)
-        if (!projection || projection.offsetKm > maxOffsetKm) continue
-        const a = hop.fromKm
-        const b = hop.toKm
-        const lo = Math.min(a, b)
-        const hi = Math.max(a, b)
-        const distanceKm = projection.km
-        if (distanceKm < lo || distanceKm > hi || hi === lo) continue
-        const frac = (distanceKm - a) / (b - a)
-        const dep = Number(path[i].d)
-        const arr = Number(path[i + 1].a)
-        if (!Number.isFinite(dep) || !Number.isFinite(arr)) continue
-        let span = arr - dep
-        if (span < -720) span += 1440
-        const pass = dep + (span * frac)
-        let wait = pass - atMin
-        if (wait < -120) wait += 1440
-        if (wait < -0.5 || wait > windowMinutes) continue
-        rows.push({
-          id: trip.id,
-          train_number: trip.train_number,
-          destination_name: trip.destination_name,
-          route_id: routeId,
-          wait
-        })
-        break
-      }
-    })
-    return rows.sort((a, b) => a.wait - b.wait).slice(0, 10)
-  }
-
-  togglePinMode() {
-    if (this.streetViewPickMode) this.setStreetViewPickMode(false)
-    this.pinMode = !this.pinMode
-    this.syncExploreToolState()
-    if (this.pinMode) {
-      this.map?.getContainer()?.classList.add("map--pin-mode")
-      if (!this._onMapPinClick) {
-        this._onMapPinClick = (event) => this.dropNearbyPin(event.latlng)
-        this.map?.on("click", this._onMapPinClick)
-      }
-    } else {
-      this.map?.getContainer()?.classList.remove("map--pin-mode")
-      if (this._onMapPinClick) {
-        this.map?.off("click", this._onMapPinClick)
-        this._onMapPinClick = null
-      }
-    }
-  }
-
-  dropNearbyPin(latlng) {
-    if (!latlng) return
-    const pin = {
-      id: `pin-${Date.now()}`,
-      lat: latlng.lat,
-      lng: latlng.lng,
-      saved: false
-    }
-    this.nearbyPins.push(pin)
-    this.renderNearbyPins()
-    this.openNearbyPanel(pin)
-    this.pinMode = false
-    this.map?.getContainer()?.classList.remove("map--pin-mode")
-    if (this._onMapPinClick) {
-      this.map?.off("click", this._onMapPinClick)
-      this._onMapPinClick = null
-    }
-    this.syncExploreToolState()
   }
 
   toggleStreetViewPickMode() {
@@ -13418,26 +14973,63 @@ export default class extends Controller {
   }
 
   setStreetViewPickMode(enabled) {
-    if (enabled && this.pinMode) this.togglePinMode()
+    if (enabled && this.itineraryPickField) this.endItineraryMapPick({ silent: true })
+
     const next = !!enabled
     this.streetViewPickMode = next
     this.map?.getContainer()?.classList.toggle("map--street-view-pick", next)
+
     if (next) {
-      if (!this._onStreetViewPickClick) {
-        this._onStreetViewPickClick = (event) => {
-          const latlng = event?.latlng
-          if (!latlng) return
-          this.setStreetViewPickMode(false)
-          this.openStreetView({ lat: latlng.lat, lng: latlng.lng })
-        }
-        this.map?.on("click", this._onStreetViewPickClick)
-      }
-    } else if (this._onStreetViewPickClick) {
-      this.map?.off("click", this._onStreetViewPickClick)
-      this._onStreetViewPickClick = null
+      this.beginStreetViewMapPick()
+    } else {
+      this.endStreetViewMapPick()
       this.clearStreetViewPickNote()
     }
     this.syncExploreToolState()
+  }
+
+  beginStreetViewMapPick() {
+    if (!this.map || this._onStreetViewPickDomClick) return
+
+    if (this.element.classList.contains("map-split-layout--layers-open")) {
+      this.closeMobileLayers()
+    }
+
+    // Capture-phase so route lines (bubblingMouseEvents=false) still count.
+    if (this.onStationCanvasClick) {
+      this.map.getContainer().removeEventListener("click", this.onStationCanvasClick, true)
+    }
+    this._onStreetViewPickDomClick = (domEvent) => this.handleStreetViewMapDomClick(domEvent)
+    this.map.getContainer().addEventListener("click", this._onStreetViewPickDomClick, true)
+  }
+
+  handleStreetViewMapDomClick(event) {
+    if (!this.streetViewPickMode || !this.map) return
+    if (event.target?.closest?.(".leaflet-control, .leaflet-popup, .map-float-panel, .map-mobile-toolbar, .map-explore-tools, .map-top-controls")) {
+      return
+    }
+
+    const latlng = this.map.mouseEventToLatLng(event)
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.setStreetViewPickMode(false)
+    this.openStreetView({ lat: latlng.lat, lng: latlng.lng })
+  }
+
+  endStreetViewMapPick() {
+    const container = this.map?.getContainer?.()
+    if (this._onStreetViewPickDomClick && container) {
+      container.removeEventListener("click", this._onStreetViewPickDomClick, true)
+      this._onStreetViewPickDomClick = null
+    }
+    if (this._onStreetViewPickClick) {
+      this.map?.off("click", this._onStreetViewPickClick)
+      this._onStreetViewPickClick = null
+    }
+    if (this.map && this.onStationCanvasClick && !this._onItineraryMapDomClick) {
+      container?.removeEventListener("click", this.onStationCanvasClick, true)
+      container?.addEventListener("click", this.onStationCanvasClick, true)
+    }
   }
 
   streetViewExternalUrl(lat, lng) {
@@ -13471,6 +15063,7 @@ export default class extends Controller {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
     this.ensureExploreUi()
     this.setStreetViewPickMode(false)
+    if (this.element.classList.contains("map-split-layout--layers-open")) this.closeMobileLayers()
 
     const panel = this.streetViewPanelEl
     if (!panel) return
@@ -13479,19 +15072,26 @@ export default class extends Controller {
     const external = this.streetViewExternalUrl(lat, lng)
     const request = (this.streetViewRequest = (this.streetViewRequest || 0) + 1)
 
+    // Clear any desktop drag offsets before the mobile bottom-sheet opens.
+    ;[ "left", "top", "right", "bottom" ].forEach((side) => panel.style.removeProperty(side))
+    delete panel.dataset.floated
+
     panel.hidden = false
     panel.innerHTML = `
+      <div class="map-street-view-panel__sheet-handle" aria-hidden="true"></div>
       <div class="map-float-panel__head">
-        <strong>${this.escapeHtml(label)}</strong>
-        <button type="button" class="map-float-panel__close" data-street-view-close>&times;</button>
+        <strong title="${this.escapeHtml(label)}">${this.escapeHtml(label)}</strong>
+        <button type="button" class="map-float-panel__close" data-street-view-close aria-label="${this.escapeHtml(this.t("explore.street_view"))}">&times;</button>
       </div>
-      <div class="map-street-view-panel__status">${this.escapeHtml(this.t("explore.street_view_loading"))}</div>
+      <div class="map-street-view-panel__status" data-street-view-status>${this.escapeHtml(this.t("explore.street_view_loading"))}</div>
       <div class="map-street-view-panel__canvas" data-street-view-canvas hidden></div>
       <div class="map-float-panel__actions">
         <a class="map-float-panel__action" href="${this.escapeHtml(external)}" target="_blank" rel="noopener noreferrer">${this.escapeHtml(this.t("explore.street_view_open_external"))}</a>
       </div>
     `
     panel.querySelector("[data-street-view-close]")?.addEventListener("click", () => this.closeStreetView())
+    void panel.offsetHeight
+    panel.classList.add("is-open")
     this.placeStreetViewMarker(lat, lng)
 
     if (!this.googleMapsAvailable()) {
@@ -13502,14 +15102,17 @@ export default class extends Controller {
     try {
       await this.loadGoogleMaps()
       if (request !== this.streetViewRequest) return
-      if (window.__googleMapsAuthFailed) throw new Error("Google Maps auth failed")
+      if (window.__googleMapsAuthFailed) {
+        this.setStreetViewStatus(panel, this.t("explore.street_view_billing"))
+        return
+      }
 
       const maps = window.google?.maps
       if (!maps?.StreetViewService || !maps?.StreetViewPanorama) throw new Error("Street View unavailable")
 
       const service = new maps.StreetViewService()
       const result = await new Promise((resolve) => {
-        service.getPanorama({ location: { lat, lng }, radius: 80 }, (data, status) => {
+        service.getPanorama({ location: { lat, lng }, radius: 120 }, (data, status) => {
           resolve({ data, status })
         })
       })
@@ -13525,6 +15128,8 @@ export default class extends Controller {
       if (!canvas) return
       if (status) status.hidden = true
       canvas.hidden = false
+      // Force layout before Google measures the container (was display:none).
+      void canvas.offsetHeight
 
       const panoLocation = result.data.location.latLng
       const panoLat = typeof panoLocation.lat === "function" ? panoLocation.lat() : panoLocation.lat
@@ -13549,9 +15154,20 @@ export default class extends Controller {
       this.streetViewPanorama.setVisible(true)
       this.placeStreetViewMarker(panoLat, panoLng, heading)
       this.bindStreetViewPanoramaListeners()
+      // Blank/gray canvas is common until Google gets a resize after unhide / sheet slide-up.
+      const resizePano = () => {
+        try {
+          maps.event?.trigger?.(this.streetViewPanorama, "resize")
+        } catch (_error) { /* ignore */ }
+      }
+      requestAnimationFrame(resizePano)
+      setTimeout(resizePano, 360)
     } catch (_error) {
       if (request !== this.streetViewRequest) return
-      this.setStreetViewStatus(panel, this.t("explore.street_view_error"))
+      const message = window.__googleMapsAuthFailed
+        ? this.t("explore.street_view_billing")
+        : this.t("explore.street_view_error")
+      this.setStreetViewStatus(panel, message)
     }
   }
 
@@ -13601,7 +15217,7 @@ export default class extends Controller {
   }
 
   setStreetViewStatus(panel, message) {
-    const status = panel?.querySelector?.(".map-street-view-panel__status")
+    const status = panel?.querySelector?.("[data-street-view-status], .map-street-view-panel__status")
     const canvas = panel?.querySelector?.("[data-street-view-canvas]")
     if (canvas) canvas.hidden = true
     if (status) {
@@ -13647,171 +15263,37 @@ export default class extends Controller {
     }
     this.streetViewHeading = null
     if (this.streetViewPanelEl) {
-      this.streetViewPanelEl.hidden = true
-      if (!silent) this.streetViewPanelEl.innerHTML = ""
-    }
-  }
-
-  renderNearbyPins() {
-    if (!this.nearbyPinGroup) return
-    const L = window.L
-    this.nearbyPinGroup.clearLayers()
-    this.nearbyPins.forEach((pin) => {
-      const marker = L.marker([ pin.lat, pin.lng ], { pane: "vehicles" })
-      marker.on("click", () => this.openNearbyPanel(pin))
-      this.nearbyPinGroup.addLayer(marker)
-    })
-  }
-
-  nearbyRouteIds(latlng) {
-    if (!latlng) return []
-    const padLat = NEARBY_RADIUS_M / 111320
-    const padLng = padLat / Math.max(0.2, Math.cos(latlng.lat * Math.PI / 180))
-    return this.routeLayerIds().filter((routeId) => {
-      const bbox = this.findRoute(routeId)?.bbox
-      if (!Array.isArray(bbox) || bbox.length !== 4) return this.layerVisible[routeId]
-      const [ minLng, minLat, maxLng, maxLat ] = bbox
-      return latlng.lng >= minLng - padLng && latlng.lng <= maxLng + padLng &&
-        latlng.lat >= minLat - padLat && latlng.lat <= maxLat + padLat
-    })
-  }
-
-  async ensureNearbyRouteData(routeIds) {
-    await Promise.all(routeIds.map(async (routeId) => {
-      if (this.routeTracksByRouteId[routeId]) return
-      const route = this.findRoute(routeId)
-      const url = route?.file || route?.url
-      if (!url) return
-      try {
-        const data = await this.fetchGeoJSON(url)
-        if (this.routeTracksByRouteId[routeId]) return
-        const displayData = this.displayGeoJSON(data, route)
-        this.cacheRouteTracks(routeId, displayData)
-        this.indexStationCoordinates(routeId, displayData)
-      } catch (_error) {
-        // a missing line only drops its rows from the panel
+      const panel = this.streetViewPanelEl
+      panel.classList.remove("is-open")
+      const finishClose = () => {
+        if (panel.classList.contains("is-open")) return
+        panel.hidden = true
+        if (!silent) panel.innerHTML = ""
       }
-    }))
-    await this.ensureScheduleSnapshots(routeIds)
-  }
-
-  nearestTrackPoint(routeId, latlng) {
-    let best = null
-    this.vehicleTracksFor(routeId).forEach((line) => {
-      const chainage = buildChainage(line)
-      if (!chainage) return
-      const projection = nearestProjection(chainage, latlng.lng, latlng.lat)
-      if (!projection || (best && projection.offsetKm >= best.offsetKm)) return
-      const point = pointAtDistance(chainage, projection.km)
-      if (point) best = { point, offsetKm: projection.offsetKm }
-    })
-    return best
-  }
-
-  nearbyTrainRows(latlng, routeIds = this.nearbyRouteIds(latlng)) {
-    const atMin = this.minutesSinceMidnightFromIso(this.simulationAt)
-    if (!Number.isFinite(atMin) || !latlng) return []
-
-    const rows = []
-    routeIds.forEach((routeId) => {
-      const nearest = this.nearestTrackPoint(routeId, latlng)
-      if (!nearest) return
-      const distM = this.haversineMeters(latlng.lat, latlng.lng, nearest.point.lat, nearest.point.lng)
-      if (distM > NEARBY_RADIUS_M) return
-      this.crossingPassRows(routeId, nearest.point).forEach((row) => {
-        rows.push({ ...row, meters: Math.round(distM) })
-      })
-    })
-
-    return rows.sort((a, b) => a.wait - b.wait).slice(0, 12)
-  }
-
-  async openNearbyPanel(pin) {
-    this.ensureExploreUi()
-    const panel = this.nearbyPanelEl
-    if (!panel) return
-    const latlng = { lat: pin.lat, lng: pin.lng }
-    const routeIds = this.nearbyRouteIds(latlng)
-    this.activeNearbyPin = pin
-    if (routeIds.some((routeId) => !this.routeTracksByRouteId[routeId] || !this.scheduleSnapshots[routeId])) {
-      panel.hidden = false
-      panel.innerHTML = `<div class="station-board__empty">${this.escapeHtml(this.t("explore.nearby_loading"))}</div>`
-      await this.ensureNearbyRouteData(routeIds)
-      if (this.activeNearbyPin !== pin) return
-    }
-    const rows = this.nearbyTrainRows(latlng, routeIds)
-    const list = rows.length
-      ? rows.map((row) => {
-        const mins = Math.max(0, Math.round(row.wait))
-        return `<button type="button" class="station-board__row" data-follow-trip="${this.escapeHtml(row.id)}" data-follow-train="${this.escapeHtml(row.train_number || "")}" data-follow-route="${this.escapeHtml(row.route_id)}">
-          <span>${this.escapeHtml(row.train_number || row.destination_name || "")} · ${row.meters}m</span>
-          <span>${mins}${this.escapeHtml(this.t("explore.minutes_short"))}</span>
-        </button>`
-      }).join("")
-      : `<div class="station-board__empty">${this.escapeHtml(this.t("explore.board_empty"))}</div>`
-
-    panel.hidden = false
-    panel.innerHTML = `
-      <div class="map-float-panel__head">
-        <strong>${this.escapeHtml(this.t("explore.nearby_title"))}</strong>
-        <button type="button" class="map-float-panel__close" data-nearby-close>&times;</button>
-      </div>
-      <div class="station-board__note">${this.escapeHtml(this.t("explore.timetable_estimate"))}</div>
-      ${list}
-      <button type="button" class="map-float-panel__action" data-nearby-save>${this.escapeHtml(pin.saved ? this.t("explore.pin_saved") : this.t("explore.save_pin"))}</button>
-      <button type="button" class="map-float-panel__action" data-nearby-remove>${this.escapeHtml(this.t("explore.remove_pin"))}</button>
-    `
-    panel.querySelector("[data-nearby-close]")?.addEventListener("click", () => { panel.hidden = true })
-    panel.querySelector("[data-nearby-save]")?.addEventListener("click", (event) => {
-      pin.saved = true
-      this.persistPins()
-      event.currentTarget.textContent = this.t("explore.pin_saved")
-    })
-    panel.querySelector("[data-nearby-remove]")?.addEventListener("click", () => this.removeNearbyPin(pin))
-    this.bindStationBoardActions(panel)
-  }
-
-  removeNearbyPin(pin) {
-    this.nearbyPins = this.nearbyPins.filter((entry) => entry !== pin)
-    if (pin.saved) this.persistPins()
-    this.renderNearbyPins()
-    if (this.activeNearbyPin === pin) this.activeNearbyPin = null
-    if (this.nearbyPanelEl) this.nearbyPanelEl.hidden = true
-  }
-
-  persistPins() {
-    try {
-      const saved = this.nearbyPins.filter((pin) => pin.saved).map((pin) => ({ lat: pin.lat, lng: pin.lng }))
-      window.localStorage?.setItem(NEARBY_PIN_STORAGE_KEY, JSON.stringify(saved))
-    } catch (_error) {
-      // ignore
+      if (silent || !window.matchMedia("(max-width: 767px)").matches) {
+        finishClose()
+      } else {
+        const onEnd = (event) => {
+          if (event.target !== panel || event.propertyName !== "transform") return
+          panel.removeEventListener("transitionend", onEnd)
+          finishClose()
+        }
+        panel.addEventListener("transitionend", onEnd)
+        setTimeout(finishClose, 400)
+      }
     }
   }
 
-  loadStoredPins() {
-    try {
-      const raw = window.localStorage?.getItem(NEARBY_PIN_STORAGE_KEY)
-      const parsed = raw ? JSON.parse(raw) : []
-      this.nearbyPins = Array.isArray(parsed)
-        ? parsed.map((pin, index) => ({ id: `saved-${index}`, lat: pin.lat, lng: pin.lng, saved: true }))
-        : []
-      this.renderNearbyPins()
-    } catch (_error) {
-      this.nearbyPins = []
-    }
-  }
-
-  async copyShareUrl() {
-    this.writeShareUrl()
-    const url = this.map
-      ? `${window.location.origin}${this.shareUrlPath({ share: true })}`
-      : window.location.href
+  async copyShareUrl(url = this.shareUrl()) {
+    const input = document.querySelector("[data-controller='ruby-ui--dialog'] [data-share-url]")
+    const status = document.querySelector("[data-controller='ruby-ui--dialog'] [data-share-status]")
     try {
       await navigator.clipboard?.writeText(url)
     } catch (_error) {
-      window.prompt(this.t("explore.share"), url)
+      input?.focus()
+      input?.select()
     }
-    this.flashExploreNotice(this.t("explore.share_copied"))
+    if (status) status.textContent = this.t("explore.share_copied")
   }
 
   async loadAlerts() {
@@ -13896,145 +15378,32 @@ export default class extends Controller {
     } catch (_error) {
       // ignore
     }
-    if (this.explorePanelEl && !this.explorePanelEl.hidden) this.renderExplorePanel()
-    this.flashExploreNotice(this.t("explore.stamp_earned", { train: entry.train_number || "" }))
     return entry
   }
 
-  randomHopTrain() {
-    const current = this.followedMarker
-    const candidates = Object.values(this.vehicleMarkersById).filter((marker) => {
-      const vehicle = marker._vehicleData
-      return vehicle && marker !== current && vehicle.status !== "stopped"
+  // Freeway congestion (國道): toggled from the left panel, remembered per browser.
+  initTrafficLayer() {
+    this.traffic = new TrafficLayer(this.map, {
+      shapesUrl: this.trafficShapesUrlValue,
+      liveUrl: this.trafficLiveUrlValue,
+      roadsUrl: this.trafficRoadsUrlValue,
+      labels: this.trafficLabelsValue
     })
-    const pool = candidates.length
-      ? candidates
-      : Object.values(this.vehicleMarkersById).filter((marker) => marker._vehicleData && marker !== current)
-    if (pool.length === 0) return false
-    const pick = pool[Math.floor(Math.random() * pool.length)]
-    this.startFollowingVehicle(pick._vehicleData, pick)
-    return true
+    const button = this.element.querySelector("[data-tool='traffic']")
+    if (button) this.traffic.bindButton(button)
+    if (TrafficLayer.savedEnabled()) this.traffic.setEnabled(true, { remember: false })
   }
 
-  scheduleRelaxHop(delay = RELAX_HOP_DELAY_MS) {
-    if (!this.exploreRelax) return
-    if (this.relaxHopTimer) clearTimeout(this.relaxHopTimer)
-    this.relaxHopTimer = setTimeout(() => {
-      this.relaxHopTimer = null
-      if (!this.exploreRelax) return
-      if (this.followedVehicleKey && !this.followMissed) return
-      if (!this.randomHopTrain()) this.scheduleRelaxHop(delay * 2)
-    }, delay)
-  }
-
-  toggleRelaxMode() {
-    this.exploreRelax = !this.exploreRelax
-    document.body.classList.toggle("map-relax-mode", this.exploreRelax)
-    try {
-      window.localStorage?.setItem(RELAX_MODE_STORAGE_KEY, this.exploreRelax ? "1" : "0")
-    } catch (_error) {
-      // ignore
-    }
-    if (this.exploreRelax && this.basemapStyle !== "carto") {
-      this.setBasemapStyle({ target: { value: "carto" } })
-    }
-    if (this.exploreRelax) {
-      if (!this.followedVehicleKey || this.followMissed) this.scheduleRelaxHop(0)
-    } else if (this.relaxHopTimer) {
-      clearTimeout(this.relaxHopTimer)
-      this.relaxHopTimer = null
-    }
-    this.syncRelaxDaylight()
-    this.syncExploreToolState()
-  }
-
-  restoreRelaxMode() {
-    try {
-      this.exploreRelax = window.localStorage?.getItem(RELAX_MODE_STORAGE_KEY) === "1"
-    } catch (_error) {
-      this.exploreRelax = false
-    }
-    document.body.classList.toggle("map-relax-mode", this.exploreRelax)
-    this.syncRelaxDaylight()
-    this.syncExploreToolState()
-    if (this.exploreRelax && !this.pendingShare?.follow) this.scheduleRelaxHop(RELAX_HOP_DELAY_MS * 2)
-  }
-
-  isSimulatedNight() {
-    const minutes = this.minutesSinceMidnightFromIso(this.simulationAt)
-    if (!Number.isFinite(minutes)) return false
-    const hour = Math.floor(minutes / 60) % 24
-    return hour >= NIGHT_START_HOUR || hour < NIGHT_END_HOUR
-  }
-
-  syncRelaxDaylight() {
-    const night = this.exploreRelax && this.isSimulatedNight()
-    if (this._relaxNight === night) return
-    this._relaxNight = night
-    document.body.classList.toggle("map-relax-night", night)
-  }
-
-  toggleExplorePanel() {
-    this.ensureExploreUi()
-    if (!this.explorePanelEl) return
-    this.explorePanelEl.hidden = !this.explorePanelEl.hidden
-    if (!this.explorePanelEl.hidden) this.renderExplorePanel()
-  }
-
-  renderExplorePanel() {
-    const stamps = this.rideStamps()
-    const totalKm = stamps.reduce((sum, stamp) => sum + (Number.isFinite(stamp.km) ? stamp.km : 0), 0)
-    const routeCount = new Set(stamps.map((stamp) => stamp.route_id).filter(Boolean)).size
-    const items = stamps.slice(0, 12).map((stamp) => {
-      const km = Number.isFinite(stamp.km) ? ` · ${Number(stamp.km).toFixed(1)}km` : ""
-      const destination = stamp.destination_name ? ` → ${stamp.destination_name}` : ""
-      return `<li>${this.escapeHtml(stamp.date || "")} · ${this.escapeHtml(stamp.train_number || stamp.route_id || "")}${this.escapeHtml(destination)}${this.escapeHtml(km)}</li>`
-    }).join("") || `<li>${this.escapeHtml(this.t("explore.stamps_empty"))}</li>`
-
-    this.explorePanelEl.innerHTML = `
-      <div class="map-float-panel__head">
-        <strong>${this.escapeHtml(this.t("explore.title"))}</strong>
-        <button type="button" class="map-float-panel__close" data-explore-close>&times;</button>
-      </div>
-      <p class="station-board__note">${this.escapeHtml(this.t("explore.stamps_count", { count: stamps.length }))}</p>
-      <p class="station-board__note" data-explore-stats>${this.escapeHtml(this.t("explore.stamps_stats", { km: totalKm.toFixed(1), routes: routeCount }))}</p>
-      <ul class="explore-stamp-list">${items}</ul>
-      <div class="map-float-panel__actions">
-        <button type="button" class="map-float-panel__action" data-explore-random>${this.escapeHtml(this.t("explore.random_train"))}</button>
-        <button type="button" class="map-float-panel__action" data-explore-relax>${this.escapeHtml(this.exploreRelax ? this.t("explore.relax_off") : this.t("explore.relax_on"))}</button>
-      </div>
-    `
-    this.explorePanelEl.querySelector("[data-explore-close]")?.addEventListener("click", () => {
-      this.explorePanelEl.hidden = true
-    })
-    this.explorePanelEl.querySelector("[data-explore-random]")?.addEventListener("click", () => this.randomHopTrain())
-    this.explorePanelEl.querySelector("[data-explore-relax]")?.addEventListener("click", () => {
-      this.toggleRelaxMode()
-      this.renderExplorePanel()
-    })
-  }
-
-  flashExploreNotice(message) {
-    this.ensureExploreUi()
-    if (!this.exploreToolsEl) return
-    const note = this.exploreToolsEl.querySelector(".map-explore-tools__note")
-    if (!note) return
-    note.textContent = message
-    note.hidden = false
-    clearTimeout(this._exploreNoteTimer)
-    this._exploreNoteTimer = setTimeout(() => { note.hidden = true }, 1800)
+  toggleTraffic(event) {
+    event?.preventDefault?.()
+    this.traffic?.toggle()
   }
 
   syncExploreToolState() {
     if (!this.exploreToolsEl) return
-    this.exploreToolsEl.querySelector("[data-tool='pin']")?.classList.toggle("is-active", this.pinMode)
-    this.exploreToolsEl.querySelector("[data-tool='street-view']")?.classList.toggle("is-active", this.streetViewPickMode)
-    this.exploreToolsEl.querySelector("[data-tool='crossings']")?.classList.toggle("is-active", this.crossingsVisible)
-    const relaxButton = this.exploreToolsEl.querySelector("[data-tool='relax']")
-    if (relaxButton) {
-      relaxButton.classList.toggle("is-active", this.exploreRelax)
-      relaxButton.textContent = this.exploreRelax ? this.t("explore.relax_off") : this.t("explore.relax_on")
-    }
+    const streetViewButton = this.element.querySelector("[data-tool='street-view']")
+    streetViewButton?.classList.toggle("is-active", this.streetViewPickMode)
+    streetViewButton?.setAttribute("aria-pressed", this.streetViewPickMode ? "true" : "false")
     const note = this.exploreToolsEl.querySelector(".map-explore-tools__note")
     if (note && this.streetViewPickMode) {
       note.hidden = false
@@ -14065,29 +15434,9 @@ export default class extends Controller {
 
     const tools = document.createElement("div")
     tools.className = "map-explore-tools"
-    tools.innerHTML = `
-      <button type="button" data-tool="share">${this.escapeHtml(this.t("explore.share"))}</button>
-      <button type="button" data-tool="pin">${this.escapeHtml(this.t("explore.pin"))}</button>
-      <button type="button" data-tool="street-view">${this.escapeHtml(this.t("explore.street_view"))}</button>
-      <button type="button" data-tool="crossings">${this.escapeHtml(this.t("explore.crossings"))}</button>
-      <button type="button" data-tool="explore">${this.escapeHtml(this.t("explore.title"))}</button>
-      <button type="button" data-tool="relax">${this.escapeHtml(this.t("explore.relax_on"))}</button>
-      <span class="map-explore-tools__note" hidden></span>
-    `
-    tools.addEventListener("click", (event) => {
-      const button = event.target.closest("[data-tool]")
-      if (!button) return
-      const tool = button.dataset.tool
-      if (tool === "share") this.copyShareUrl()
-      if (tool === "pin") this.togglePinMode()
-      if (tool === "street-view") this.toggleStreetViewPickMode()
-      if (tool === "crossings") this.toggleCrossings()
-      if (tool === "explore") this.toggleExplorePanel()
-      if (tool === "relax") {
-        this.toggleRelaxMode()
-        if (this.explorePanelEl && !this.explorePanelEl.hidden) this.renderExplorePanel()
-      }
-    })
+    // Share / street view / report live in the left panel; the map only
+    // keeps the street-view pick hint.
+    tools.innerHTML = `<span class="map-explore-tools__note" hidden></span>`
     host.appendChild(tools)
     this.exploreToolsEl = tools
 
@@ -14097,18 +15446,6 @@ export default class extends Controller {
     host.appendChild(stationBoard)
     this.stationBoardEl = stationBoard
     this.enableFloatingDrag(stationBoard, ".map-float-panel__head")
-
-    const nearby = document.createElement("div")
-    nearby.className = "map-float-panel map-nearby-panel"
-    nearby.hidden = true
-    host.appendChild(nearby)
-    this.nearbyPanelEl = nearby
-
-    const explore = document.createElement("div")
-    explore.className = "map-float-panel map-explore-panel"
-    explore.hidden = true
-    host.appendChild(explore)
-    this.explorePanelEl = explore
 
     const streetView = document.createElement("div")
     streetView.className = "map-float-panel map-street-view-panel"
@@ -14137,26 +15474,261 @@ export default class extends Controller {
     return raw.replace(/%\{(\w+)\}/g, (_match, name) => vars[name] ?? "")
   }
 
+  // Dropdown opens as soon as the user types (2+ chars) and shows a status row
+  // right away; the request itself is only lightly debounced.
   suggestItineraryPlace(event) {
     const input = event.currentTarget
-    if (event.type === "input") {
-      delete input.dataset.lat
-      delete input.dataset.lon
-    }
+    if (event.type === "input") this.clearItinerarySelection(input)
+    // Re-focusing a field that already holds a chosen place must not reopen the list.
+    if (event.type === "focus" && this.itineraryPlaceSelected(input)) return
+
     const list = this.itineraryListFor(input)
     const query = input.value.trim()
-    if (!list || query.length < 2) {
+    if (!list || [ ...query ].length < 2) {
+      this.cancelItinerarySuggest(input)
       this.hideItineraryList(list)
       return
     }
-    if (this.itinerarySuggestTimer) clearTimeout(this.itinerarySuggestTimer)
-    this.itinerarySuggestTimer = setTimeout(() => this.fetchItineraryPlaces(input, list, query), 200)
+
+    this.renderItineraryStatus(list, this.itineraryLabel("searching"))
+    this.itinerarySuggestTimers ||= new Map()
+    clearTimeout(this.itinerarySuggestTimers.get(input))
+    this.itinerarySuggestTimers.set(input, setTimeout(() => this.fetchItineraryPlaces(input, list, query), 80))
+  }
+
+  cancelItinerarySuggest(input) {
+    clearTimeout(this.itinerarySuggestTimers?.get(input))
+    this.itinerarySuggestAborts?.get(input)?.abort()
+  }
+
+  clearItinerarySelection(input) {
+    delete input.dataset.lat
+    delete input.dataset.lon
+    delete input.dataset.kind
+    delete input.dataset.placeId
+    delete input.dataset.placeTypes
+    this.syncItineraryReady()
+  }
+
+  itineraryPlaceSelected(input) {
+    return Boolean(input?.dataset?.lat && input?.dataset?.lon)
+  }
+
+  // Planning needs a place picked from the list (or a map point / current
+  // location); free text that matches nothing is never submitted.
+  itineraryReady() {
+    const origin = this.itineraryOriginInput()
+    const destination = this.itineraryDestinationInput()
+    return Boolean(origin && destination) &&
+      this.itineraryPlaceSelected(origin) &&
+      this.itineraryPlaceSelected(destination) &&
+      this.itineraryViaInputs().every((input) => !input.value.trim() || this.itineraryPlaceSelected(input))
+  }
+
+  syncItineraryReady() {
+    const ready = this.itineraryReady()
+    if (this.hasItineraryPlanButtonTarget) {
+      this.itineraryPlanButtonTarget.disabled = !ready
+      this.itineraryPlanButtonTarget.setAttribute("aria-disabled", String(!ready))
+    }
+
+    let pending = false
+    this.itineraryStopInputs().forEach((input) => {
+      const unselected = input.value.trim().length > 0 && !this.itineraryPlaceSelected(input)
+      input.classList.toggle("itinerary-planner__input--unselected", unselected)
+      input.setAttribute("aria-invalid", String(unselected))
+      pending ||= unselected
+    })
+
+    if (!this.hasItineraryStatusTarget) return
+    const hint = this.itineraryLabel("pick_from_list")
+    if (pending && !this.itineraryPayload?.length) {
+      this.itineraryStatusTarget.textContent = hint
+    } else if (this.itineraryStatusTarget.textContent === hint) {
+      this.itineraryStatusTarget.textContent = ""
+    }
+  }
+
+  itineraryPlanButtonTargetConnected() {
+    this.syncItineraryReady()
+  }
+
+  // Block submit (Enter key, buttons) until both ends are picked from the list.
+  guardItineraryReady() {
+    if (this.itineraryReady()) return true
+
+    const missing = this.itineraryStopInputs()
+      .filter((input) => input.value.trim() || input === this.itineraryOriginInput() || input === this.itineraryDestinationInput())
+      .find((input) => !this.itineraryPlaceSelected(input))
+    if (this.hasItineraryStatusTarget) {
+      this.itineraryStatusTarget.textContent = this.itineraryLabel("pick_from_list")
+    }
+    missing?.classList.add("itinerary-planner__input--unselected")
+    missing?.focus()
+    return false
   }
 
   itineraryListFor(input) {
-    if (this.hasItineraryOriginTarget && input === this.itineraryOriginTarget) return this.itineraryOriginListTarget
-    if (this.hasItineraryDestinationTarget && input === this.itineraryDestinationTarget) return this.itineraryDestinationListTarget
-    return null
+    return input?.closest?.('[data-role="stop"]')?.querySelector('[data-role="stop-suggest"]') || null
+  }
+
+  itineraryMaxVias() {
+    const value = Number(this.itineraryLabels().max_vias)
+    return Number.isFinite(value) && value > 0 ? value : 8
+  }
+
+  itineraryStopRows() {
+    return this.hasItineraryStopsTarget ? [ ...this.itineraryStopsTarget.querySelectorAll('[data-role="stop"]') ] : []
+  }
+
+  itineraryStopInputs() {
+    return this.itineraryStopRows().map((row) => row.querySelector('[data-role="stop-place"]')).filter(Boolean)
+  }
+
+  itineraryOriginInput() {
+    return this.hasItineraryStopsTarget
+      ? this.itineraryStopsTarget.querySelector('[data-kind="origin"] [data-role="stop-place"]')
+      : null
+  }
+
+  itineraryDestinationInput() {
+    return this.hasItineraryStopsTarget
+      ? this.itineraryStopsTarget.querySelector('[data-kind="destination"] [data-role="stop-place"]')
+      : null
+  }
+
+  // Stops between origin and destination (three or more places).
+  itineraryViaRows() {
+    return this.itineraryStopRows().filter((row) => row.dataset.kind === "via")
+  }
+
+  itineraryViaInputs() {
+    return this.itineraryViaRows().map((row) => row.querySelector('[data-role="stop-place"]')).filter(Boolean)
+  }
+
+  itineraryViaPayload() {
+    return this.itineraryViaRows().map((row) => {
+      const input = row.querySelector('[data-role="stop-place"]')
+      if (!input || !input.value.trim()) return null
+      const stay = Number(row.querySelector('[data-role="stop-stay"]')?.value)
+      return {
+        ...this.itineraryPlace(input),
+        stay_minutes: Number.isFinite(stay) ? Math.max(0, Math.round(stay)) : 30
+      }
+    }).filter(Boolean)
+  }
+
+  addItineraryVia(event) {
+    event?.preventDefault?.()
+    if (!this.hasItineraryStopsTarget || !this.hasItineraryViaTemplateTarget) return
+    if (this.itineraryViaRows().length >= this.itineraryMaxVias()) {
+      if (this.hasItineraryStatusTarget) this.itineraryStatusTarget.textContent = this.itineraryLabel("via_limit")
+      return
+    }
+    const row = this.itineraryViaTemplateTarget.content.firstElementChild.cloneNode(true)
+    const destination = this.itineraryStopsTarget.querySelector('[data-kind="destination"]')
+    this.itineraryStopsTarget.insertBefore(row, destination)
+    this.syncItineraryStopRoles()
+    this.syncItineraryReady()
+    row.querySelector('[data-role="stop-place"]')?.focus()
+  }
+
+  removeItineraryVia(event) {
+    event?.preventDefault?.()
+    const row = event.currentTarget.closest('[data-role="stop"]')
+    if (!row || row.dataset.kind !== "via") return
+    const input = row.querySelector('[data-role="stop-place"]')
+    if (input) this.cancelItinerarySuggest(input)
+    row.remove()
+    this.syncItineraryStopRoles()
+    this.syncItineraryReady()
+  }
+
+  syncItineraryStopRoles() {
+    const rows = this.itineraryStopRows()
+    const labels = this.itineraryLabels()
+    let viaIndex = 0
+    rows.forEach((row, index) => {
+      const kind = index === 0 ? "origin" : index === rows.length - 1 ? "destination" : "via"
+      row.dataset.kind = kind
+      const label = row.querySelector('[data-role="stop-label"]')
+      const input = row.querySelector('[data-role="stop-place"]')
+      const stay = row.querySelector('[data-role="stop-stay-wrap"]')
+      const remove = row.querySelector('[data-role="stop-remove"]')
+      if (kind === "origin") {
+        if (label) label.textContent = labels.origin || ""
+        if (input) input.placeholder = labels.origin_placeholder || input.placeholder
+      } else if (kind === "destination") {
+        if (label) label.textContent = labels.destination || ""
+        if (input) input.placeholder = labels.destination_placeholder || input.placeholder
+      } else {
+        viaIndex += 1
+        if (label) label.textContent = (label.dataset.format || labels.via_label || "%{n}").replace("%{n}", String(viaIndex))
+        if (input) input.placeholder = labels.via_placeholder || input.placeholder
+      }
+      if (stay) stay.hidden = kind !== "via"
+      if (remove) remove.hidden = kind !== "via"
+    })
+  }
+
+  // Pointer drag from the handle (HTML5 DnD is unreliable when only the
+  // handle should start a move — dragstart's target is the row, not the grip).
+  startItineraryStopDrag(event) {
+    if (event.pointerType === "mouse" && event.button !== 0) return
+    const row = event.currentTarget.closest('[data-role="stop"]')
+    if (!row || !this.hasItineraryStopsTarget) return
+    event.preventDefault()
+    this.stopItineraryStopDrag()
+    this._itineraryDragStop = row
+    row.classList.add("is-dragging")
+    this._onItineraryStopDragMove = (moveEvent) => this.moveItineraryStopDrag(moveEvent)
+    this._onItineraryStopDragEnd = () => this.stopItineraryStopDrag({ commit: true })
+    window.addEventListener("pointermove", this._onItineraryStopDragMove)
+    window.addEventListener("pointerup", this._onItineraryStopDragEnd)
+    window.addEventListener("pointercancel", this._onItineraryStopDragEnd)
+  }
+
+  moveItineraryStopDrag(event) {
+    const row = this._itineraryDragStop
+    if (!row || !this.hasItineraryStopsTarget) return
+    const stack = document.elementsFromPoint(event.clientX, event.clientY)
+    const over = stack.find((node) => node.matches?.('[data-role="stop"]') && node !== row)
+    if (!over) return
+    const bounds = over.getBoundingClientRect()
+    const before = event.clientY < bounds.top + bounds.height / 2
+    this.itineraryStopsTarget.insertBefore(row, before ? over : over.nextSibling)
+  }
+
+  stopItineraryStopDrag({ commit = false } = {}) {
+    if (this._onItineraryStopDragMove) {
+      window.removeEventListener("pointermove", this._onItineraryStopDragMove)
+      this._onItineraryStopDragMove = null
+    }
+    if (this._onItineraryStopDragEnd) {
+      window.removeEventListener("pointerup", this._onItineraryStopDragEnd)
+      window.removeEventListener("pointercancel", this._onItineraryStopDragEnd)
+      this._onItineraryStopDragEnd = null
+    }
+    this._itineraryDragStop?.classList.remove("is-dragging")
+    this._itineraryDragStop = null
+    if (commit) {
+      this.syncItineraryStopRoles()
+      this.syncItineraryReady()
+    }
+  }
+
+  pickItineraryStop(event) {
+    if (!this.map) return
+    if (this.streetViewPickMode) this.setStreetViewPickMode(false)
+    const row = event.currentTarget.closest('[data-role="stop"]')
+    const input = row?.querySelector('[data-role="stop-place"]')
+    if (!input) return
+    const kind = row.dataset.kind || "via"
+    this.itineraryPickField = kind === "via" ? "via" : kind
+    this._itineraryPickViaInput = kind === "via" ? input : null
+    this._itineraryPickInput = input
+    if (this.hasItineraryStatusTarget) this.itineraryStatusTarget.textContent = this.itineraryLabels().picking || ""
+    this.beginItineraryMapPick()
   }
 
   hideItineraryList(list) {
@@ -14165,24 +15737,78 @@ export default class extends Controller {
     list.classList.add("hidden")
   }
 
+  // Two requests in parallel: the fast local lookup (stations, bus poles) opens
+  // the dropdown right away; the slower landmark lookup (Google / OSM) lands
+  // at the top when it answers.
   async fetchItineraryPlaces(input, list, query) {
-    this.itineraryAbort?.abort()
+    this.itinerarySuggestAborts ||= new Map()
+    this.itinerarySuggestAborts.get(input)?.abort()
     const controller = new AbortController()
-    this.itineraryAbort = controller
-    try {
-      const response = await fetch(`/api/itineraries/places?q=${encodeURIComponent(query)}`, { signal: controller.signal })
-      if (!response.ok) return
-      const body = await response.json()
-      this.renderItinerarySuggestions(input, list, body.places || [])
-    } catch (error) {
-      if (error.name !== "AbortError") this.hideItineraryList(list)
+    this.itinerarySuggestAborts.set(input, controller)
+    const state = { local: [], landmarks: [], localDone: false, landmarksDone: false }
+    const stale = () => controller.signal.aborted || input.value.trim() !== query || this.itineraryPlaceSelected(input)
+    // Same query again (backspacing, re-focusing): answer from this page's memory.
+    this.itineraryPlaceCache ||= new Map()
+    const load = async (scope, key) => {
+      const cacheKey = `${scope}:${query}`
+      const cached = this.itineraryPlaceCache.get(cacheKey)
+      if (cached) {
+        state[key] = cached
+        state[`${key}Done`] = true
+        this.renderItineraryProgress(input, list, state)
+        return
+      }
+      try {
+        const response = await fetch(
+          `/api/itineraries/places?q=${encodeURIComponent(query)}&scope=${scope}`,
+          { signal: controller.signal }
+        )
+        if (stale()) return
+        const body = response.ok ? await response.json() : {}
+        if (stale()) return
+        state[key] = Array.isArray(body.places) ? body.places : []
+        if (response.ok && state[key].length) {
+          if (this.itineraryPlaceCache.size > 80) this.itineraryPlaceCache.delete(this.itineraryPlaceCache.keys().next().value)
+          this.itineraryPlaceCache.set(cacheKey, state[key])
+        }
+      } catch (error) {
+        if (error.name === "AbortError") return
+        state[key] = []
+      }
+      state[`${key}Done`] = true
+      this.renderItineraryProgress(input, list, state)
     }
+    await Promise.all([ load("local", "local"), load("landmarks", "landmarks") ])
+  }
+
+  renderItineraryProgress(input, list, state) {
+    if (this.itineraryPlaceSelected(input)) return
+    const places = [ ...state.landmarks, ...state.local ]
+    if (!places.length) {
+      if (state.localDone && state.landmarksDone) this.renderItineraryStatus(list, this.itineraryLabel("no_places"))
+      return
+    }
+    this.renderItinerarySuggestions(input, list, places)
+    if (!state.landmarksDone) {
+      const item = document.createElement("li")
+      item.className = "itinerary-suggest__status"
+      item.textContent = this.itineraryLabel("searching_landmarks")
+      list.appendChild(item)
+    }
+  }
+
+  renderItineraryStatus(list, text) {
+    const item = document.createElement("li")
+    item.className = "itinerary-suggest__status"
+    item.textContent = text
+    list.replaceChildren(item)
+    list.classList.remove("hidden")
   }
 
   renderItinerarySuggestions(input, list, places) {
     list.replaceChildren()
     if (!places.length) {
-      list.classList.add("hidden")
+      this.renderItineraryStatus(list, this.itineraryLabel("no_places"))
       return
     }
     places.forEach((place) => {
@@ -14202,22 +15828,57 @@ export default class extends Controller {
         button.appendChild(detail)
       }
       button.addEventListener("click", () => {
+        this.cancelItinerarySuggest(input)
         input.value = label
         input.dataset.lat = place.lat
         input.dataset.lon = place.lon
         if (place.kind) input.dataset.kind = place.kind
         else delete input.dataset.kind
+        if (place.place_id) input.dataset.placeId = place.place_id
+        else delete input.dataset.placeId
+        if (Array.isArray(place.types) && place.types.length) input.dataset.placeTypes = place.types.join(",")
+        else delete input.dataset.placeTypes
         this.hideItineraryList(list)
+        this.syncItineraryReady()
       })
+      button.addEventListener("keydown", (event) => this.navigateItinerarySuggest(event, input, list))
       item.appendChild(button)
       list.appendChild(item)
     })
     list.classList.remove("hidden")
   }
 
+  focusItinerarySuggest(event) {
+    const list = this.itineraryListFor(event.currentTarget)
+    const first = list?.querySelector(".itinerary-suggest__item")
+    if (!first) return
+    event.preventDefault()
+    first.focus()
+  }
+
+  navigateItinerarySuggest(event, input, list) {
+    if (event.key === "Escape") {
+      this.hideItineraryList(list)
+      input.focus()
+      return
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+    const items = [ ...list.querySelectorAll(".itinerary-suggest__item") ]
+    const index = items.indexOf(document.activeElement)
+    event.preventDefault()
+    if (event.key === "ArrowUp" && index <= 0) {
+      input.focus()
+      return
+    }
+    items[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus()
+  }
+
   itineraryPlace(input) {
     if (input.dataset.lat && input.dataset.lon) {
-      return { lat: Number(input.dataset.lat), lon: Number(input.dataset.lon), name: input.value }
+      const place = { lat: Number(input.dataset.lat), lon: Number(input.dataset.lon), name: input.value }
+      if (input.dataset.placeId) place.place_id = input.dataset.placeId
+      if (input.dataset.placeTypes) place.types = input.dataset.placeTypes.split(",").filter(Boolean)
+      return place
     }
     return { query: input.value.trim() }
   }
@@ -14233,55 +15894,353 @@ export default class extends Controller {
     if (this._itineraryGraphWarm) return
     this._itineraryGraphWarm = true
     // Touch the places endpoint so Graph.current is loaded before the user plans.
-    fetch("/api/itineraries/places?q=%E5%8F%B0", { headers: { Accept: "application/json" } }).catch(() => {})
+    fetch("/api/itineraries/places?q=%E5%8F%B0%E5%8C%97&scope=local", { headers: { Accept: "application/json" } }).catch(() => {})
   }
 
   async planItinerary(event) {
-    event.preventDefault()
-    if (!this.hasItineraryOriginTarget || !this.hasItineraryStatusTarget) return
+    event?.preventDefault?.()
+    if (!this.itineraryOriginInput() || !this.hasItineraryStatusTarget) return
+    if (!this.guardItineraryReady()) return
     const labels = this.itineraryLabels()
-    if (this.hasItineraryOriginListTarget) this.hideItineraryList(this.itineraryOriginListTarget)
-    if (this.hasItineraryDestinationListTarget) this.hideItineraryList(this.itineraryDestinationListTarget)
-    this.itineraryStatusTarget.textContent = labels.working || ""
+    this.itineraryStopInputs().forEach((input) => this.hideItineraryList(this.itineraryListFor(input)))
+    const via = this.itineraryViaPayload()
+    this.itineraryStatusTarget.textContent = (via.length ? labels.trip_working : labels.working) || ""
     this.itineraryResultsTarget?.replaceChildren()
+    this.itineraryTrip = null
+    this.itineraryTripLeg = 0
+    this.renderItineraryTrip()
     const token = document.querySelector("meta[name='csrf-token']")?.content
+    const payload = {
+      origin: this.itineraryPlace(this.itineraryOriginInput()),
+      destination: this.itineraryPlace(this.itineraryDestinationInput()),
+      depart_at: this.hasItineraryDepartTarget ? this.itineraryDepartTarget.value : "",
+      modes: this.selectedItineraryModes(),
+      allow_taxi: this.itineraryAllowTaxiEnabled(),
+      ...(via.length ? { via } : {})
+    }
+    const request = (extra = {}) => fetch("/api/itineraries", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-CSRF-Token": token || ""
+      },
+      body: JSON.stringify({ ...payload, ...extra })
+    })
+    const runId = (this.itineraryPlanRun = (this.itineraryPlanRun || 0) + 1)
     try {
-      const response = await fetch("/api/itineraries", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-CSRF-Token": token || ""
-        },
-        body: JSON.stringify({
-          origin: this.itineraryPlace(this.itineraryOriginTarget),
-          destination: this.itineraryPlace(this.itineraryDestinationTarget),
-          depart_at: this.hasItineraryDepartTarget ? this.itineraryDepartTarget.value : ""
-        })
-      })
+      // A quick first answer (best connections, no alternatives or street
+      // geometry) shows while the full search is still running.
+      if (!via.length) {
+        try {
+          const quick = await request({ fast: true })
+          const quickBody = quick.ok ? await quick.json() : null
+          if (runId !== this.itineraryPlanRun) return
+          if (quickBody?.itineraries?.length) {
+            this.itineraryPayloadModes = this.selectedItineraryModes().join(",")
+            this.applyItineraryLeg(quickBody.itineraries, quickBody.corridor)
+            this.itineraryStatusTarget.textContent = labels.refining || labels.working || ""
+            this.renderItineraryResults()
+            this.drawItinerary(this.itinerarySelectedIndex, { fit: true })
+          }
+        } catch (_error) {
+          // The full search below still answers.
+        }
+      }
+      const response = await request()
+      if (runId !== this.itineraryPlanRun) return
       const body = await response.json()
       if (!response.ok) {
         this.itineraryStatusTarget.textContent = labels.failed || ""
         this.clearItinerary()
         return
       }
-      this.itineraryPayload = body.itineraries || []
-      this.itineraryCorridor = body.corridor || { stages: [], segments: [] }
-      this.itinerarySelectedIndex = Number.isInteger(this.itineraryCorridor.default_option)
-        ? this.itineraryCorridor.default_option
-        : 0
-      this.itineraryStagePicks = this.defaultItineraryStagePicks(this.itinerarySelectedIndex)
+      this.itineraryPayloadModes = this.selectedItineraryModes().join(",")
+      this.itineraryTrip = body.trip || null
+      this.itineraryTripLeg = 0
+      this.applyItineraryLeg(body.itineraries, body.corridor)
+      this.renderItineraryTrip()
       if (!this.itineraryPayload.length) {
-        this.itineraryStatusTarget.textContent = body.notice || labels.empty || ""
+        this.itineraryStatusTarget.textContent = this.itineraryTrip
+          ? this.itineraryLabel("trip_failed", { n: (this.itineraryTrip.failed_leg ?? 0) + 1 })
+          : (body.notice || labels.empty || "")
         this.clearItinerary()
         return
       }
-      this.itineraryStatusTarget.textContent = body.notice || ""
+      this.itineraryStatusTarget.textContent = this.itineraryTrip?.failed_leg != null
+        ? this.itineraryLabel("trip_failed", { n: this.itineraryTrip.failed_leg + 1 })
+        : (body.notice || "")
       this.renderItineraryResults()
       this.drawItinerary(this.itinerarySelectedIndex, { fit: true })
+      if (this.itineraryTrip) this.fitItineraryTrip()
     } catch (_error) {
       this.itineraryStatusTarget.textContent = labels.failed || ""
     }
+  }
+
+  applyItineraryLeg(itineraries, corridor) {
+    this.itineraryPayload = itineraries || []
+    this.itineraryCorridor = corridor || { stages: [], segments: [] }
+    this.itinerarySelectedIndex = Number.isInteger(this.itineraryCorridor.default_option)
+      ? this.itineraryCorridor.default_option
+      : 0
+    this.itineraryStagePicks = this.defaultItineraryStagePicks(this.itinerarySelectedIndex)
+  }
+
+  itineraryStopLetter(index) {
+    return String.fromCharCode(65 + index)
+  }
+
+  formatItineraryMinutes(total) {
+    const minutes = Math.max(0, Math.round(Number(total) || 0))
+    if (minutes < 60) return this.itineraryLabel("minutes", { count: minutes })
+    return this.itineraryLabel("hours_minutes", { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
+  }
+
+  // Three or more places: one tab per leg (A→B, B→C …) plus the stay times.
+  renderItineraryTrip() {
+    if (!this.hasItineraryTripTarget) return
+    const list = this.itineraryTripTarget
+    list.replaceChildren()
+    const trip = this.itineraryTrip
+    if (!trip?.legs?.length) {
+      list.classList.add("hidden")
+      return
+    }
+    list.classList.remove("hidden")
+
+    if (trip.total_minutes != null) {
+      const summary = document.createElement("li")
+      summary.className = "itinerary-trip__summary"
+      const duration = this.formatItineraryMinutes(trip.total_minutes)
+      summary.textContent = trip.stay_minutes > 0
+        ? this.itineraryLabel("trip_total", { duration, stay: this.formatItineraryMinutes(trip.stay_minutes) })
+        : this.itineraryLabel("trip_total_no_stay", { duration })
+      list.appendChild(summary)
+    }
+
+    trip.legs.forEach((leg, index) => {
+      const item = document.createElement("li")
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = "itinerary-trip__leg"
+      const active = index === this.itineraryTripLeg
+      button.classList.toggle("itinerary-trip__leg--active", active)
+      button.classList.toggle("itinerary-trip__leg--failed", !leg.itineraries?.length)
+      button.setAttribute("aria-pressed", String(active))
+
+      const badge = document.createElement("span")
+      badge.className = "itinerary-trip__badge"
+      badge.textContent = `${this.itineraryStopLetter(index)}→${this.itineraryStopLetter(index + 1)}`
+      const names = document.createElement("span")
+      names.className = "itinerary-trip__names"
+      names.textContent = `${leg.from?.name || ""} → ${leg.to?.name || ""}`
+      const time = document.createElement("span")
+      time.className = "itinerary-trip__time"
+      time.textContent = leg.arrive_at
+        ? `${this.itineraryClock(leg.depart_at)} – ${this.itineraryClock(leg.arrive_at)}`
+        : this.itineraryLabel("trip_leg", { n: index + 1 })
+      button.append(badge, names, time)
+      button.addEventListener("click", () => this.selectItineraryTripLeg(index))
+      item.appendChild(button)
+
+      if (leg.stay_minutes > 0) {
+        const stay = document.createElement("p")
+        stay.className = "itinerary-trip__stay"
+        stay.textContent = this.itineraryLabel("trip_stay", {
+          place: leg.to?.name || "",
+          stay: this.formatItineraryMinutes(leg.stay_minutes),
+          until: this.itineraryClock(trip.legs[index + 1]?.depart_at)
+        })
+        item.appendChild(stay)
+      }
+      list.appendChild(item)
+    })
+  }
+
+  selectItineraryTripLeg(index) {
+    const leg = this.itineraryTrip?.legs?.[index]
+    if (!leg) return
+    this.itineraryTripLeg = index
+    this.applyItineraryLeg(leg.itineraries, leg.corridor)
+    this.renderItineraryTrip()
+    if (!this.itineraryPayload.length) {
+      this.itineraryResultsTarget?.replaceChildren()
+      this.itineraryStatusTarget.textContent = this.itineraryLabel("trip_failed", { n: index + 1 })
+      this.clearItinerary()
+      return
+    }
+    this.itineraryStatusTarget.textContent = leg.notice || ""
+    this.renderItineraryResults()
+    this.drawItinerary(this.itinerarySelectedIndex, { fit: true })
+  }
+
+  itineraryTripStops() {
+    const legs = this.itineraryTrip?.legs || []
+    if (!legs.length) return []
+    return [ legs[0].from, ...legs.map((leg) => leg.to) ].filter(Boolean)
+  }
+
+  fitItineraryTrip() {
+    if (!this.map || !window.L) return
+    const points = this.itineraryTripStops()
+      .map((stop) => [ Number(stop.lat), Number(stop.lon) ])
+      .filter(([ lat, lon ]) => Number.isFinite(lat) && Number.isFinite(lon))
+    if (points.length > 1) this.map.fitBounds(points, { padding: [ 48, 48 ], maxZoom: 15 })
+  }
+
+  // Stops outside the leg being shown still get their letter on the map.
+  drawItineraryTripStops() {
+    if (!this.itineraryTrip || !this.itineraryLayer || !window.L) return
+    const leg = this.itineraryTripLeg || 0
+    this.itineraryTripStops().forEach((stop, index) => {
+      if (index === leg || index === leg + 1) return
+      const lat = Number(stop.lat)
+      const lon = Number(stop.lon)
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+      this.itineraryLayer.addLayer(this.itineraryEndpointMarker([ lat, lon ], {
+        kind: "via",
+        name: stop.name || "",
+        label: this.itineraryStopLetter(index)
+      }))
+    })
+  }
+
+  // Preferred transport modes (checkboxes in the planner). All checked = no filter.
+  itineraryModeTargetConnected(input) {
+    const saved = this.savedItineraryModes()
+    if (saved) input.checked = saved.includes(input.value)
+  }
+
+  itineraryAllowTaxiTargetConnected(input) {
+    input.checked = this.savedItineraryAllowTaxi()
+  }
+
+  selectedItineraryModes() {
+    return this.hasItineraryModeTarget
+      ? this.itineraryModeTargets.filter((input) => input.checked).map((input) => input.value)
+      : []
+  }
+
+  itineraryAllowTaxiEnabled() {
+    return this.hasItineraryAllowTaxiTarget ? this.itineraryAllowTaxiTarget.checked : false
+  }
+
+  savedItineraryModes() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("transit.modes") || "null")
+      return Array.isArray(saved) && saved.length ? saved : null
+    } catch (_error) {
+      return null
+    }
+  }
+
+  savedItineraryAllowTaxi() {
+    try {
+      return localStorage.getItem("transit.allow_taxi") === "1"
+    } catch (_error) {
+      return false
+    }
+  }
+
+  // At least one mode stays on; the choice is remembered across pages.
+  changeItineraryMode(event) {
+    if (!this.selectedItineraryModes().length) event.currentTarget.checked = true
+    try {
+      localStorage.setItem("transit.modes", JSON.stringify(this.selectedItineraryModes()))
+    } catch (_error) {
+      // storage unavailable: choice just lasts for this page
+    }
+  }
+
+  changeItineraryAllowTaxi() {
+    try {
+      localStorage.setItem("transit.allow_taxi", this.itineraryAllowTaxiEnabled() ? "1" : "0")
+    } catch (_error) {
+      // storage unavailable: choice just lasts for this page
+    }
+  }
+
+  itineraryFareText(fare, labels) {
+    if (!fare) return ""
+    if (fare.kind === "free") return labels.fare_free || ""
+    const currency = labels.fare_currency || ""
+    const adultLabel = labels.fare_adult || ""
+    if (fare.kind === "section") {
+      const amount = fare.adult_max && fare.adult_max !== fare.adult ? `${fare.adult}–${fare.adult_max}` : `${fare.adult}`
+      return `${labels.fare || ""}：${adultLabel} ${amount} ${currency}`.trim()
+    }
+    if (fare.kind === "range" && fare.taxi) {
+      const amount = fare.adult_max && fare.adult_max !== fare.adult_min ? `${fare.adult_min}–${fare.adult_max}` : `${fare.adult_min}`
+      return `${labels.fare_taxi || ""}：${amount} ${currency}`.trim()
+    }
+    if (fare.kind === "range") {
+      const amount = fare.adult_max && fare.adult_max !== fare.adult_min ? `${fare.adult_min}–${fare.adult_max}` : `${fare.adult_min}`
+      return `${labels.fare || ""}：${adultLabel} ${amount} ${currency}`.trim()
+    }
+    return ""
+  }
+
+  itineraryMoneyText(total, labels) {
+    const currency = labels.fare_currency || ""
+    const amount = total.max !== total.min ? `${total.min}–${total.max}` : `${total.min}`
+    return total.exact
+      ? `${amount} ${currency}`.trim()
+      : this.itineraryLabel("fare_estimate", { amount, currency }).trim()
+  }
+
+  // Whole-trip fare for every passenger type (electronic-card price, transfer
+  // discounts included). A type the data cannot price shows "—", never a guess.
+  itineraryFareTotalsNode(itinerary, labels) {
+    const totals = itinerary?.fare_totals
+    if (!totals) return null
+    const passengers = Object.keys(labels.fare_passenger || {}).filter((key) => key in totals)
+    if (!passengers.length) return null
+
+    const wrap = document.createElement("div")
+    wrap.className = "itinerary-fare-total itinerary-fare-totals"
+    const title = document.createElement("p")
+    title.className = "itinerary-fare-totals__title"
+    title.textContent = labels.fare_totals || ""
+    wrap.appendChild(title)
+
+    const list = document.createElement("ul")
+    list.className = "itinerary-fare-totals__list"
+    let discounted = false
+    passengers.forEach((key) => {
+      const total = totals[key]
+      const item = document.createElement("li")
+      item.className = `itinerary-fare-totals__item${total ? "" : " is-unknown"}`
+      const who = document.createElement("span")
+      who.className = "itinerary-fare-totals__who"
+      who.textContent = labels.fare_passenger[key]
+      const amount = document.createElement("strong")
+      amount.className = "itinerary-fare-totals__amount"
+      amount.textContent = total ? this.itineraryMoneyText(total, labels) : "—"
+      if (total?.discounted) discounted = true
+      item.append(who, amount)
+      list.appendChild(item)
+    })
+    wrap.appendChild(list)
+
+    if (discounted && labels.fare_discount_note) {
+      const note = document.createElement("p")
+      note.className = "itinerary-fare-totals__note"
+      note.textContent = labels.fare_discount_note
+      wrap.appendChild(note)
+    }
+    return wrap
+  }
+
+  itineraryFareTotalText(itinerary, labels) {
+    const total = itinerary?.fare_total
+    if (!total) return ""
+    const currency = labels.fare_currency || ""
+    const amount = total.adult_max && total.adult_max !== total.adult_min ? `${total.adult_min}–${total.adult_max}` : `${total.adult_min}`
+    const priced = total.exact
+      ? `${amount} ${currency}`.trim()
+      : this.itineraryLabel("fare_estimate", { amount, currency }).trim()
+    return `${labels.fare_total || ""}：${priced}`.trim()
   }
 
   itineraryStages() {
@@ -14571,6 +16530,12 @@ export default class extends Controller {
         when.textContent = `${this.itineraryClock(itinerary.depart_at)} → ${this.itineraryLabel("arrive", { time: arriveClock })}`
         summary.appendChild(when)
       }
+      if (itinerary.motion_sickness_km) {
+        const sick = document.createElement("span")
+        sick.className = "itinerary-result__sick"
+        sick.textContent = this.itineraryLabel("motion_sickness_badge", { km: itinerary.motion_sickness_km })
+        summary.appendChild(sick)
+      }
       fold.appendChild(summary)
       const detail = document.createElement("div")
       detail.className = "itinerary-detail"
@@ -14771,6 +16736,15 @@ export default class extends Controller {
   fillItinerarySegmentDetail(node, itineraryIndex, labels, itinerary = null) {
     node.replaceChildren()
     const trip = itinerary || this.itineraryPayload[itineraryIndex]
+    const totalsNode = this.itineraryFareTotalsNode(trip, labels)
+    const totalText = totalsNode ? "" : this.itineraryFareTotalText(trip, labels)
+    if (totalsNode) node.appendChild(totalsNode)
+    if (totalText) {
+      const total = document.createElement("p")
+      total.className = "itinerary-leg__note itinerary-fare-total"
+      total.textContent = totalText
+      node.appendChild(total)
+    }
     ;(trip?.legs || []).forEach((leg, legIndex) => {
       node.appendChild(this.itineraryLegDetail(leg, labels, itineraryIndex, legIndex))
     })
@@ -14831,11 +16805,31 @@ export default class extends Controller {
     places.className = "itinerary-leg__places"
     places.textContent = `${leg.from?.name || ""} → ${leg.to?.name || ""} · ${this.itineraryClock(leg.alight_at)}`
     block.appendChild(places)
+    if (leg.motion_sickness?.stretches?.length) {
+      const sick = document.createElement("p")
+      sick.className = "itinerary-leg__note itinerary-leg__sick"
+      const ranges = leg.motion_sickness.stretches.map((stretch) => `${stretch.from_km}–${stretch.to_km}`).join("、")
+      sick.textContent = this.itineraryLabel("motion_sickness_note", { km: leg.motion_sickness.km, ranges })
+      block.appendChild(sick)
+    }
     if (leg.headway_minutes) {
       const headway = document.createElement("p")
       headway.className = "itinerary-leg__note"
       headway.textContent = this.itineraryLabel("headway_every", { count: leg.headway_minutes })
       block.appendChild(headway)
+    }
+    const fareText = this.itineraryFareText(leg.fare, labels)
+    if (fareText) {
+      const fare = document.createElement("p")
+      fare.className = "itinerary-leg__note itinerary-leg__fare"
+      fare.textContent = fareText
+      block.appendChild(fare)
+      if (leg.fare?.taxi && labels.fare_taxi_note) {
+        const note = document.createElement("p")
+        note.className = "itinerary-leg__note"
+        note.textContent = labels.fare_taxi_note
+        block.appendChild(note)
+      }
     }
     if (Array.isArray(leg.stops) && leg.stops.length) {
       const fold = document.createElement("details")
@@ -15028,31 +17022,147 @@ export default class extends Controller {
     if (!itinerary || !this.map || !window.L) return
     const L = window.L
     this.clearItinerary()
+    // Dedicated SVG pane so walk dash animation / soft halos stay crisp even when
+    // the main map prefers Canvas for bus-scale layers.
+    if (!this.itineraryRenderer) {
+      this.itineraryRenderer = L.svg({ padding: 0.6 })
+    }
     this.itineraryLayer = L.layerGroup().addTo(this.map)
     const bounds = []
     const legs = itinerary.legs || []
     legs.forEach((leg) => {
       const latlngs = this.itineraryLegLatLngs(leg)
       if (latlngs.length < 2) return
-      const walk = leg.kind === "walk"
-      const line = L.polyline(latlngs, {
-        color: walk ? "#0f766e" : (leg.color || "#2563eb"),
-        weight: walk ? 4 : 5,
-        opacity: walk ? 0.95 : 0.9,
-        dashArray: walk ? "5 9" : null,
-        lineCap: "round",
-        lineJoin: "round",
-        className: walk ? "itinerary-line itinerary-line--walk" : "itinerary-line"
-      })
-      this.itineraryLayer.addLayer(line)
+      this.drawItineraryLegPath(leg, latlngs)
+      this.drawMotionSicknessStretches(leg)
       latlngs.forEach((point) => bounds.push(point))
     })
     this.drawItineraryEndpoints(legs, bounds)
+    this.drawItineraryTripStops()
     this.itineraryResultsTarget?.querySelectorAll(".itinerary-result").forEach((button) => {
       button.classList.toggle("itinerary-result--active", button.dataset.index === String(index))
     })
     this.renderItineraryDetail(index)
     if (fit && bounds.length) this.map.fitBounds(bounds, { padding: [ 48, 48 ], maxZoom: 15 })
+  }
+
+  // Winding stretches get a red dashed overlay on top of the leg line.
+  drawMotionSicknessStretches(leg) {
+    const L = window.L
+    const stretches = leg.motion_sickness?.stretches
+    if (!Array.isArray(stretches) || !this.itineraryLayer) return
+    stretches.forEach((stretch) => {
+      if (!Array.isArray(stretch.geometry) || stretch.geometry.length < 2) return
+      this.itineraryLayer.addLayer(L.polyline(stretch.geometry, {
+        renderer: this.itineraryRenderer,
+        color: "#dc2626",
+        weight: 3,
+        opacity: 0.95,
+        dashArray: "2 8",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+        className: "itinerary-line itinerary-line--curvy"
+      }))
+    })
+  }
+
+  drawItineraryLegPath(leg, latlngs) {
+    const L = window.L
+    const renderer = this.itineraryRenderer
+    const walk = leg.kind === "walk" && !leg.shuttle
+    const bike = leg.mode === "bike"
+    if (leg.shuttle) {
+      // Taxi / shuttle hop: solid amber road line (walking stays dotted).
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#78350f",
+        weight: 10,
+        opacity: 0.22,
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+        className: "itinerary-line itinerary-line--taxi-halo"
+      }))
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#f59e0b",
+        weight: 6,
+        opacity: 0.98,
+        lineCap: "round",
+        lineJoin: "round",
+        className: "itinerary-line itinerary-line--taxi"
+      }))
+      return
+    }
+    if (walk) {
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#ecfdf5",
+        weight: 9,
+        opacity: 0.92,
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+        className: "itinerary-line itinerary-line--walk-halo"
+      }))
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#0f766e",
+        weight: 4.5,
+        opacity: 1,
+        dashArray: "1.8 11",
+        lineCap: "round",
+        lineJoin: "round",
+        className: "itinerary-line itinerary-line--walk"
+      }))
+      return
+    }
+
+    if (bike) {
+      const color = leg.color || "#16a34a"
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#052e16",
+        weight: 10,
+        opacity: 0.22,
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+        className: "itinerary-line itinerary-line--bike-halo"
+      }))
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color,
+        weight: 6,
+        opacity: 0.98,
+        lineCap: "round",
+        lineJoin: "round",
+        className: "itinerary-line itinerary-line--bike"
+      }))
+      this.itineraryLayer.addLayer(L.polyline(latlngs, {
+        renderer,
+        color: "#f0fdf4",
+        weight: 1.75,
+        opacity: 0.9,
+        dashArray: "10 14",
+        lineCap: "round",
+        lineJoin: "round",
+        interactive: false,
+        className: "itinerary-line itinerary-line--bike-lane"
+      }))
+      return
+    }
+
+    this.itineraryLayer.addLayer(L.polyline(latlngs, {
+      renderer,
+      color: leg.color || "#2563eb",
+      weight: 5,
+      opacity: 0.92,
+      lineCap: "round",
+      lineJoin: "round",
+      className: "itinerary-line"
+    }))
   }
 
   itineraryLegLatLngs(leg) {
@@ -15080,7 +17190,7 @@ export default class extends Controller {
       this.itineraryLayer.addLayer(this.itineraryEndpointMarker(origin, {
         kind: "origin",
         name: first?.from?.name || labels.origin || "",
-        label: "A"
+        label: this.itineraryTrip ? this.itineraryStopLetter(this.itineraryTripLeg || 0) : "A"
       }))
     }
     if (destination) {
@@ -15088,36 +17198,127 @@ export default class extends Controller {
       this.itineraryLayer.addLayer(this.itineraryEndpointMarker(destination, {
         kind: "destination",
         name: last?.to?.name || labels.destination || "",
-        label: "B"
+        label: this.itineraryTrip ? this.itineraryStopLetter((this.itineraryTripLeg || 0) + 1) : "B"
       }))
     }
 
     // Transfer / board points between rides (skip pure walk endpoints already covered).
+    const transferSeen = new Set()
     legs.forEach((leg, index) => {
       if (leg.kind !== "ride") return
       const board = this.itineraryPointLatLng(leg.from)
       const alight = this.itineraryPointLatLng(leg.to)
+      if (leg.mode === "bike") {
+        if (board) {
+          bounds.push(board)
+          this.itineraryLayer.addLayer(this.itineraryBikeStationMarker(board, {
+            name: leg.from?.name || "",
+            role: "pickup",
+            bikes: leg.bikes_at_pickup
+          }))
+        }
+        if (alight) {
+          bounds.push(alight)
+          this.itineraryLayer.addLayer(this.itineraryBikeStationMarker(alight, {
+            name: leg.to?.name || "",
+            role: "drop",
+            docks: leg.docks_at_drop
+          }))
+        }
+        return
+      }
       if (board && index > 0) {
-        this.itineraryLayer.addLayer(L.circleMarker(board, {
-          radius: 5,
-          color: "#fff",
-          weight: 2,
-          fillColor: leg.color || "#2563eb",
-          fillOpacity: 1,
-          className: "itinerary-transfer"
-        }).bindTooltip(leg.from?.name || "", { direction: "top", opacity: 0.9 }))
+        this.addItineraryTransferMarker(board, leg.from?.name, leg.color, transferSeen)
       }
       if (alight && index < legs.length - 1) {
-        this.itineraryLayer.addLayer(L.circleMarker(alight, {
-          radius: 5,
-          color: "#fff",
-          weight: 2,
-          fillColor: leg.color || "#2563eb",
-          fillOpacity: 1,
-          className: "itinerary-transfer"
-        }).bindTooltip(leg.to?.name || "", { direction: "top", opacity: 0.9 }))
+        this.addItineraryTransferMarker(alight, leg.to?.name, leg.color, transferSeen)
       }
+      this.addItineraryStopMarkers(leg)
     })
+    this.bindItineraryStopZoom()
+  }
+
+  // Transfer / change points are always labelled with the station name. The
+  // alight of one ride and the board of the next are usually the same place,
+  // so draw it once.
+  addItineraryTransferMarker(latlng, name, color, seen) {
+    const L = window.L
+    const label = String(name || "")
+    const key = `${label}|${latlng[0].toFixed(4)}|${latlng[1].toFixed(4)}`
+    if (seen.has(key)) return
+    seen.add(key)
+    this.itineraryLayer.addLayer(L.marker(latlng, {
+      interactive: true,
+      keyboard: false,
+      zIndexOffset: 560,
+      icon: L.divIcon({
+        className: "itinerary-transfer",
+        html: `<span class="itinerary-transfer__dot" style="background:${this.escapeHtml(color || "#2563eb")}"></span><span class="itinerary-transfer__name">${this.escapeHtml(label)}</span>`,
+        iconSize: [ 140, 18 ],
+        iconAnchor: [ 8, 9 ]
+      })
+    }).bindTooltip(label, { direction: "top", opacity: 0.9 }))
+  }
+
+  // Stops between boarding and alighting: small dots at moderate zoom, names
+  // only once zoomed in (see bindItineraryStopZoom + .itinerary-stop CSS).
+  addItineraryStopMarkers(leg) {
+    if (leg.kind !== "ride" || leg.mode === "bike" || !Array.isArray(leg.stops)) return
+    const L = window.L
+    leg.stops.slice(1, -1).forEach((stop) => {
+      const latlng = this.itineraryPointLatLng(stop)
+      if (!latlng || Number.isNaN(latlng[0]) || Number.isNaN(latlng[1])) return
+      const name = String(stop.name || "")
+      this.itineraryLayer.addLayer(L.marker(latlng, {
+        interactive: true,
+        keyboard: false,
+        zIndexOffset: 300,
+        icon: L.divIcon({
+          className: "itinerary-stop",
+          html: `<span class="itinerary-stop__dot" style="border-color:${this.escapeHtml(leg.color || "#2563eb")}"></span><span class="itinerary-stop__name">${this.escapeHtml(name)}</span>`,
+          iconSize: [ 120, 14 ],
+          iconAnchor: [ 5, 7 ]
+        })
+      }).bindTooltip(name, { direction: "top", opacity: 0.9 }))
+    })
+  }
+
+  bindItineraryStopZoom() {
+    if (!this.map) return
+    if (!this.onItineraryStopZoom) {
+      this.onItineraryStopZoom = () => this.syncItineraryStopZoom()
+      this.map.on("zoomend", this.onItineraryStopZoom)
+    }
+    this.syncItineraryStopZoom()
+  }
+
+  syncItineraryStopZoom() {
+    const container = this.map?.getContainer?.()
+    if (!container) return
+    const zoom = this.map.getZoom()
+    container.classList.toggle("map--itinerary-stop-dots", zoom >= 14)
+    container.classList.toggle("map--itinerary-stop-names", zoom >= 16)
+  }
+
+  itineraryBikeStationMarker(latlng, { name, role, bikes, docks }) {
+    const L = window.L
+    const labels = this.itineraryLabels()
+    const count = role === "pickup" ? bikes : docks
+    const countLabel = Number.isFinite(Number(count)) ? String(count) : "•"
+    const roleLabel = role === "pickup"
+      ? (labels.bike_pickup || "借")
+      : (labels.bike_drop || "還")
+    return L.marker(latlng, {
+      interactive: true,
+      keyboard: false,
+      zIndexOffset: 580,
+      icon: L.divIcon({
+        className: `itinerary-bike-station itinerary-bike-station--${role}`,
+        html: `<span class="itinerary-bike-station__badge">${this.escapeHtml(roleLabel)}</span><span class="itinerary-bike-station__count">${this.escapeHtml(countLabel)}</span>`,
+        iconSize: [ 52, 28 ],
+        iconAnchor: [ 26, 14 ]
+      })
+    }).bindTooltip(name, { direction: "top", opacity: 0.95 })
   }
 
   itineraryPointLatLng(point) {
@@ -15142,38 +17343,123 @@ export default class extends Controller {
 
   clearItinerary() {
     this.itineraryLayer?.clearLayers()
+    this._itineraryPickOriginMarker = null
+    this._itineraryPickDestinationMarker = null
   }
 
-  pickItineraryPoint(event) {
-    if (!this.map) return
-    this.itineraryPickField = event.currentTarget.dataset.itineraryPick === "destination" ? "destination" : "origin"
-    if (this.hasItineraryStatusTarget) this.itineraryStatusTarget.textContent = this.itineraryLabels().picking || ""
-    if (!this._onItineraryMapClick) {
-      this._onItineraryMapClick = (mapEvent) => this.applyItineraryMapClick(mapEvent.latlng)
-      this.map.on("click", this._onItineraryMapClick)
+  beginItineraryMapPick() {
+    if (!this.map || this._onItineraryMapDomClick) return
+
+    // Bottom sheet + backdrop block the map on phones — dismiss so the click lands.
+    if (this.element.classList.contains("map-split-layout--layers-open")) {
+      this.closeMobileLayers()
     }
+
+    this.map.getContainer().classList.add("map--itinerary-pick")
+    // Own the container capture phase so route lines (bubblingMouseEvents=false)
+    // and station canvas hits still resolve to a plan point.
+    if (this.onStationCanvasClick) {
+      this.map.getContainer().removeEventListener("click", this.onStationCanvasClick, true)
+    }
+    this._onItineraryMapDomClick = (domEvent) => this.handleItineraryMapDomClick(domEvent)
+    this.map.getContainer().addEventListener("click", this._onItineraryMapDomClick, true)
+  }
+
+  handleItineraryMapDomClick(event) {
+    if (!this.itineraryPickField || !this.map) return
+    if (event.target?.closest?.(".leaflet-control, .leaflet-popup, .map-float-panel, .map-mobile-toolbar, .map-explore-tools, .map-top-controls")) {
+      return
+    }
+
+    const latlng = this.map.mouseEventToLatLng(event)
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    this.applyItineraryMapClick(latlng)
+  }
+
+  endItineraryMapPick({ silent = false } = {}) {
+    const container = this.map?.getContainer?.()
+    container?.classList.remove("map--itinerary-pick")
+    if (this._onItineraryMapDomClick && container) {
+      container.removeEventListener("click", this._onItineraryMapDomClick, true)
+      this._onItineraryMapDomClick = null
+    }
+    if (this._onItineraryMapClick) {
+      this.map?.off("click", this._onItineraryMapClick)
+      this._onItineraryMapClick = null
+    }
+    // Restore station canvas hit-testing after pick mode.
+    if (this.map && this.onStationCanvasClick) {
+      this.map.getContainer().removeEventListener("click", this.onStationCanvasClick, true)
+      this.map.getContainer().addEventListener("click", this.onStationCanvasClick, true)
+    }
+    this.itineraryPickField = null
+    this._itineraryPickViaInput = null
+    this._itineraryPickInput = null
+    if (!silent && this.hasItineraryStatusTarget) this.itineraryStatusTarget.textContent = ""
   }
 
   applyItineraryMapClick(latlng) {
     if (!latlng) return
-    const input = this.itineraryPickField === "destination" ? this.itineraryDestinationTarget : this.itineraryOriginTarget
-    if (!input) return
+    const field = this.itineraryPickField
+    const input = this._itineraryPickInput ||
+      (field === "via"
+        ? this._itineraryPickViaInput
+        : (field === "destination" ? this.itineraryDestinationInput() : this.itineraryOriginInput()))
+    if (!input) {
+      this.endItineraryMapPick()
+      return
+    }
+
     input.value = this.itineraryLabels().map_point || ""
     input.dataset.lat = String(latlng.lat)
     input.dataset.lon = String(latlng.lng)
-    if (this._onItineraryMapClick) {
-      this.map.off("click", this._onItineraryMapClick)
-      this._onItineraryMapClick = null
+    delete input.dataset.kind
+    delete input.dataset.placeId
+    delete input.dataset.placeTypes
+    this.syncItineraryReady()
+    this.endItineraryMapPick()
+    this.markItineraryPick(latlng, field)
+
+    // Bring the planner back so the filled field is visible on phones.
+    if (this.pageModeFromPath() === "plan") this.openPlanSidebarIfNeeded()
+  }
+
+  markItineraryPick(latlng, field) {
+    if (!this.map || !window.L || !this.itineraryLayer) return
+    const key = field === "via" ? null : (field === "destination" ? "_itineraryPickDestinationMarker" : "_itineraryPickOriginMarker")
+    if (key && this[key]) {
+      this.itineraryLayer.removeLayer(this[key])
+      this[key] = null
     }
-    if (this.hasItineraryStatusTarget) this.itineraryStatusTarget.textContent = ""
+    const color = field === "via" ? "#f59e0b" : (field === "destination" ? "#dc2626" : "#2563eb")
+    const marker = window.L.circleMarker(latlng, {
+      radius: 7,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: color,
+      fillOpacity: 1,
+      interactive: false
+    })
+    this.itineraryLayer.addLayer(marker)
+    if (key) this[key] = marker
   }
 
   locateItineraryOrigin() {
-    if (!navigator.geolocation || !this.hasItineraryOriginTarget) return
+    const origin = this.itineraryOriginInput()
+    if (!navigator.geolocation || !origin) return
     navigator.geolocation.getCurrentPosition((position) => {
-      this.itineraryOriginTarget.value = this.itineraryLabels().map_point || ""
-      this.itineraryOriginTarget.dataset.lat = String(position.coords.latitude)
-      this.itineraryOriginTarget.dataset.lon = String(position.coords.longitude)
+      origin.value = this.itineraryLabels().map_point || ""
+      origin.dataset.lat = String(position.coords.latitude)
+      origin.dataset.lon = String(position.coords.longitude)
+      delete origin.dataset.kind
+      delete origin.dataset.placeId
+      delete origin.dataset.placeTypes
+      this.syncItineraryReady()
+      this.markItineraryPick(
+        { lat: position.coords.latitude, lng: position.coords.longitude },
+        "origin"
+      )
     })
   }
 }

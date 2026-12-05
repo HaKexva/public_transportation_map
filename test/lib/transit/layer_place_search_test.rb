@@ -81,7 +81,7 @@ class TransitLayerPlaceSearchTest < ActiveSupport::TestCase
     assert_equal [], result[:places]
   end
 
-  test "returns empty places when google maps is not configured" do
+  test "returns empty places when google maps is not configured and no osm searcher" do
     result = Transit::LayerPlaceSearch.new(
       query: "基隆車站",
       bus_root: @root,
@@ -91,5 +91,31 @@ class TransitLayerPlaceSearchTest < ActiveSupport::TestCase
 
     assert_equal [ "基隆車站" ], result[:stops].map { |stop| stop["name"] }
     assert_equal [], result[:places]
+  end
+
+  test "returns osm places besides bus stops when google maps is not configured" do
+    osm_searcher = lambda do |_query, limit:|
+      [
+        {
+          "name" => "海洋廣場",
+          "lat" => 25.128,
+          "lon" => 121.742,
+          "admin" => "基隆市仁愛區",
+          "kind" => "place"
+        }
+      ].first(limit)
+    end
+
+    result = Transit::LayerPlaceSearch.new(
+      query: "海洋廣場",
+      bus_root: @root,
+      geocoder: ->(*) { raise "should not call geocoder" },
+      configured: false,
+      osm_searcher:
+    ).call
+
+    assert_equal 1, result[:places].length
+    assert_equal "海洋廣場", result[:places].first["name"]
+    assert_equal "基隆市仁愛區", result[:places].first["city"]
   end
 end

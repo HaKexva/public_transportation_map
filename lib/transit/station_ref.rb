@@ -10,6 +10,7 @@ module Transit
     def matches_route?(station_ref, line_ref:, route_id:, system_id:)
       return false if station_ref.blank?
       return true if system_id.to_s == "bus"
+      return true if system_id.to_s == "flight" || system_id.to_s == "ferry"
 
       sort_key = sort_key_for_route(station_ref, line_ref)
       return false if sort_key.blank?
@@ -53,6 +54,7 @@ module Transit
 
     def passenger_station?(feature)
       feature_type = feature.dig("properties", "feature_type")
+      return true if feature_type == "airport"
       return true if feature_type == "angle_station"
       return false unless feature_type == "station"
 

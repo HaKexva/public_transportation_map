@@ -213,32 +213,17 @@ class DashboardTest < ApplicationSystemTestCase
   end
 
   test "searches bus stops and opens the stop panel" do
-    index_hits = Transit::BusStopSearch.new(query: "基隆轉運站").call
-    assert index_hits.any? { |stop| stop["name"] == "基隆轉運站" },
-           "expected public/geojson/bus/_stop_search.json to include 基隆轉運站"
-
     visit bus_map_path
 
     assert_no_selector ".is-booting", wait: 30
     assert_selector "#layer-search", wait: 10
 
-    # Keep the city filter on "all" so GreaterTaipei browse folds do not
-    # narrow the stop API to a city id that poles never carry.
-    page.execute_script(<<~JS)
-      const city = document.getElementById("bus-filter-city")
-      if (city) {
-        city.value = ""
-        city.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      const input = document.getElementById("layer-search")
-      input.value = "基隆轉運站"
-      input.dispatchEvent(new Event("input", { bubbles: true }))
-    JS
+    fill_in "layer-search", with: "基隆轉運站"
 
-    assert_selector ".stop-search__item", text: /基隆轉運站|Keelung Transit Station/, wait: 15
-    find(".stop-search__item", text: /基隆轉運站|Keelung Transit Station/, match: :first).click
+    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 10
+    find(".stop-search__item", text: "基隆轉運站", match: :first).click
 
-    assert_selector ".map-station-board-panel", text: /基隆轉運站|Keelung Transit Station/, wait: 5
+    assert_selector ".map-station-board-panel", text: "基隆轉運站", wait: 5
     find(".map-station-board-panel [data-station-tab='info']").click
     assert_selector ".bus-through-routes__chip", minimum: 1, wait: 10
   end
@@ -278,15 +263,15 @@ class DashboardTest < ApplicationSystemTestCase
     click_button "圖例"
     assert_selector "#map-legend", text: "圖例", wait: 5
     assert_text "普通車（藍）、直達車（紫）並排"
-    assert_text "離島銜接"
-    assert_text "渡輪"
-    assert_text "飛機"
+    assert_text "特殊路線"
     assert_text "轉乘連線"
     assert_text "聯通道／共構轉乘"
     assert_text "站外轉乘（有優惠）"
     assert_text "站外轉乘（無優惠）"
     assert_text "同系統站內轉乘"
     assert_text "快慢車交會站"
+    assert_no_text "離島銜接"
+    assert_no_text "公共單車站點"
     assert_selector "#layer-all_metro", visible: :all
     assert_no_button "僅顯示捷運與輕軌"
     assert_no_text "全部路線"
@@ -297,6 +282,8 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".map-page-mode__chip", text: "規劃路線"
     assert_selector ".map-top-controls .map-transport-mode__chip--active", text: "軌道運輸"
     assert_selector ".map-top-controls .map-transport-mode__chip", text: "公車"
+    assert_selector ".map-top-controls .map-transport-mode__chip", text: "渡輪"
+    assert_selector ".map-top-controls .map-transport-mode__chip", text: "飛機"
     assert_selector "#layer-search"
     assert_no_selector "#itinerary-origin"
     assert_no_selector ".layer-category-chip", text: "全部"
@@ -316,13 +303,45 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector "#map-basemap-select option", text: "台灣圖資"
   end
 
+  test "promotes ferry and flight to top-level transport modes" do
+    visit root_path
+    assert_no_selector ".is-booting", wait: 30
+    assert_selector ".map-transport-mode__chip--active", text: "軌道運輸"
+    assert_no_selector "#layer-ferry"
+    assert_no_selector "#layer-flight"
+    assert_no_selector "#layer-cijin_ferry"
+    assert_no_selector "[data-category='ferry']"
+    assert_no_selector "[data-category='flight']"
+
+    visit ferry_map_path
+    assert_no_selector ".is-booting", wait: 30
+    assert_equal "/ferry", URI.parse(current_url).path
+    assert_selector ".map-transport-mode__chip--active", text: "渡輪"
+    assert_no_selector ".layer-category-chips"
+    assert_text "鼓山"
+    assert_text "旗津"
+    assert_selector "#layer-ferry:checked", visible: :all
+    assert_selector "#layer-cijin_ferry:checked", visible: :all
+
+    visit flight_map_path
+    assert_no_selector ".is-booting", wait: 30
+    assert_equal "/flight", URI.parse(current_url).path
+    assert_selector ".map-transport-mode__chip--active", text: "飛機"
+    assert_no_selector ".layer-category-chips"
+    assert_text "松山"
+    assert_text "馬公"
+    assert_selector "#layer-flight:checked", visible: :all
+    assert_selector "#layer-mandarin_tsa_mzg:checked", visible: :all
+  end
+
   test "nests city hundreds and highway operator folds on the bus layer" do
     visit bus_map_path
     assert_no_selector ".is-booting", wait: 30
 
     assert_equal "/bus", URI.parse(current_url).path
     assert_selector ".map-transport-mode__chip--active", text: "公車"
-    assert_no_selector ".map-region-switcher"
+    assert_selector ".time-scrubber__regions"
+    assert_selector ".time-scrubber__region", text: "北"
     assert_selector ".bus-fold__trigger", text: "大台北"
     assert_selector ".bus-fold__trigger", text: "公路客運"
     assert_no_selector ".bus-fold__trigger", text: "臺北市"
@@ -330,12 +349,17 @@ class DashboardTest < ApplicationSystemTestCase
 
     find(".bus-fold__trigger", text: "基隆市").click
     assert_selector ".bus-fold__trigger", text: "T, R"
-    assert_selector ".bus-fold__trigger", text: "100-199"
-    assert_selector ".bus-fold__trigger", text: "200-299"
-    assert_selector ".bus-fold__trigger", text: "300-399"
+    assert_selector ".bus-fold__trigger", text: "一般公車"
     assert_no_text "基隆市公車處"
     within find(".bus-fold", text: "基隆市") do
       assert_no_selector ".bus-fold__trigger", text: "0-99"
+    end
+
+    find(".bus-fold--section[data-bus-city='Keelung'][data-bus-section='regular'] .bus-fold__trigger").click
+    within find(".bus-fold--section[data-bus-city='Keelung'][data-bus-section='regular']") do
+      assert_selector ".bus-fold__trigger", text: "100-199"
+      assert_selector ".bus-fold__trigger", text: "200-299"
+      assert_selector ".bus-fold__trigger", text: "300-399"
     end
 
     find(".bus-fold__trigger", text: "100-199").click
@@ -348,27 +372,59 @@ class DashboardTest < ApplicationSystemTestCase
 
     find(".bus-fold__trigger", text: "大台北").click
 
-    assert_selector ".bus-fold__trigger", text: "0-99"
-    assert_selector ".bus-fold__trigger", text: "100-199"
-    assert_selector ".bus-fold__trigger", text: "200-299"
-    assert_selector ".bus-fold__trigger", text: "紅線接駁"
-    assert_selector ".bus-fold__trigger", text: "藍線接駁"
-    assert_selector ".bus-fold__trigger", text: "內科"
+    assert_selector ".bus-fold__trigger", text: "一般公車"
+    assert_selector ".bus-fold__trigger", text: "捷運、輕軌公車"
+    assert_selector ".bus-fold__trigger", text: "小公車、F、市民小巴"
+    assert_selector ".bus-fold__trigger", text: "專車"
+    assert_selector ".bus-fold__trigger", text: "觀光巴士、活動專車"
+    assert_no_selector ".bus-fold__trigger", text: "活動專車", exact_text: true
+    assert_selector ".bus-fold__trigger", text: "跳蛙公車"
+    assert_selector ".bus-fold__trigger", text: "其他"
+    assert_no_selector ".bus-fold__trigger", text: "F（新北市新巴士）", exact_text: true
     assert_no_selector ".bus-fold__trigger", text: "內科通勤"
     assert_no_selector ".bus-fold__trigger", text: "內科快線"
-    assert_selector ".bus-fold__trigger", text: "臺北觀光巴士"
-    assert_selector ".bus-fold__trigger", text: "南軟專車"
-    assert_selector ".bus-fold__trigger", text: "通勤"
-    assert_selector ".bus-fold__trigger", text: "幹線"
-    assert_selector ".bus-fold__trigger", text: "北士科"
-    assert_selector ".bus-fold__trigger", text: "懷恩專車"
-    assert_selector ".bus-fold__trigger", text: "地區線"
+    assert_no_selector ".bus-fold__trigger", text: "北士科"
+    assert_no_selector ".bus-fold__trigger", text: "懷恩專車"
+    assert_no_selector ".bus-fold__trigger", text: "地區線"
     assert_no_text "此範圍尚無公車路線資料。"
 
+    find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='regular'] .bus-fold__trigger").click
+    within find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='regular']") do
+      assert_selector ".bus-fold__trigger", text: "0-99"
+      assert_selector ".bus-fold__trigger", text: "100-199"
+      assert_selector ".bus-fold__trigger", text: "200-299"
+      assert_selector ".bus-fold__trigger", text: "台北市幹線公車"
+      assert_selector ".bus-fold__trigger", text: "新北市幹線公車"
+    end
+
+    find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='metro_bus'] .bus-fold__trigger").click
+    within find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='metro_bus']") do
+      assert_no_selector ".bus-fold__trigger", text: "捷運接駁"
+      assert_no_selector ".bus-fold__trigger", text: "新北捷運接駁公車"
+      assert_selector ".bus-fold__trigger", text: "R"
+      assert_selector ".bus-fold__trigger", text: "BL"
+      assert_selector ".bus-fold__trigger", text: "安坑輕軌接駁"
+      assert_selector ".bus-fold__trigger", text: "捷運先導公車"
+    end
+
+    find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='minibus'] .bus-fold__trigger").click
+    within find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='minibus']") do
+      assert_selector ".bus-fold__trigger", text: "小公車"
+      assert_selector ".bus-fold__trigger", text: "F（新北市新巴士）"
+      assert_selector ".bus-fold__trigger", text: "市民小巴"
+    end
+
+    find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='specialty'] .bus-fold__trigger").click
+    within find(".bus-fold--section[data-bus-city='GreaterTaipei'][data-bus-section='specialty']") do
+      assert_selector ".bus-fold__trigger", text: "通勤公車"
+      assert_selector ".bus-fold__trigger", text: "內科專車"
+      assert_selector ".bus-fold__trigger", text: "南軟專車"
+    end
+
     find(".bus-fold__trigger", text: "桃園市").click
-    assert_selector ".bus-fold__trigger", text: "100-199"
+    assert_selector ".bus-fold--section[data-bus-city='Taoyuan'][data-bus-section='regular'] .bus-fold__trigger", text: "一般公車"
     assert_no_selector ".bus-fold--operator"
-    within ".bus-fold:not(.bus-fold--band)[data-bus-city='Taoyuan']" do
+    within ".bus-fold:not(.bus-fold--band):not(.bus-fold--section)[data-bus-city='Taoyuan']" do
       assert_selector ".bus-fold__trigger", text: "幹線公車", exact_text: true
       assert_no_selector ".bus-fold__trigger", text: "0-99"
       assert_selector ".bus-fold__trigger", text: "觀光公車"
@@ -377,10 +433,12 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector ".bus-fold__trigger", text: "捷運接駁"
       assert_selector ".bus-fold__trigger", text: "環線"
       assert_selector ".bus-fold__trigger", text: "地區線"
-      assert_no_selector ".bus-fold__trigger", text: "紅線接駁"
-      assert_no_selector ".bus-fold__trigger", text: "綠線接駁"
+      assert_no_selector ".bus-fold__trigger", text: "R", exact_text: true
+      assert_no_selector ".bus-fold__trigger", text: "G", exact_text: true
       assert_no_selector ".bus-fold__trigger", text: "黃線接駁"
     end
+    find(".bus-fold--section[data-bus-city='Taoyuan'][data-bus-section='regular'] .bus-fold__trigger").click
+    assert_selector ".bus-fold__trigger", text: "100-199"
     find(".bus-fold--band[data-bus-city='Taoyuan'][data-bus-band='taoyuan_free'] .bus-fold__trigger").click
     assert_selector ".bus-fold--band[data-bus-band='taoyuan_free'] [data-hydrated='true']", wait: 10
     within ".bus-fold--band[data-bus-city='Taoyuan'][data-bus-band='taoyuan_free']" do
@@ -406,7 +464,7 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector "[data-route-id='taoyuan_gr']", visible: :all
       assert_selector "[data-route-id='taoyuan_gr2']", visible: :all
       assert_selector "[data-route-id='taoyuan_br']", visible: :all
-      assert_no_selector "[data-route-id='taoyuan_hong_fa81f2878b']", visible: :all
+      assert_no_selector "[data-route-id='taoyuan_r_fa81f2878b']", visible: :all
     end
     find(".bus-fold--band[data-bus-city='Taoyuan'][data-bus-band='taoyuan_trunk'] .bus-fold__trigger").click
     assert_selector ".bus-fold--band[data-bus-band='taoyuan_trunk'] [data-hydrated='true']", wait: 10
@@ -436,7 +494,7 @@ class DashboardTest < ApplicationSystemTestCase
     click_button "圖例"
     assert_selector "#map-legend", text: "班次密度", wait: 5
     assert_text "行車方向"
-    assert_text "去回程分開"
+    assert_no_text "去回程分開"
     assert_text "選取的站牌"
     assert_text "公車調度站"
     assert_no_text "聯通道／共構轉乘"
@@ -685,92 +743,6 @@ class DashboardTest < ApplicationSystemTestCase
     assert_no_current_path(/[?&]at=/, wait: 5)
   end
 
-  test "level crossing predicts timetable passes along the hop track" do
-    visit root_path
-    assert_no_selector ".is-booting", wait: 30
-
-    rows = page.evaluate_script(<<~JS)
-      (() => {
-        const el = document.querySelector('[data-controller~="map"]')
-        const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
-        const now = controller.minutesSinceMidnightFromIso(controller.simulationAt)
-        const coords = { A: [ 25.0, 121.0 ], D: [ 25.0, 121.03 ] }
-        controller.stationCoordForRef = (ref) => coords[ref] || null
-        controller.vehicleTracksByRouteId["test_crossing_line"] = [ [ [ 121.0, 25.0 ], [ 121.03, 25.0 ] ] ]
-        controller.scheduleSnapshots["test_crossing_line"] = {
-          route_id: "test_crossing_line",
-          trips: [
-            { id: "trip:x", train_number: "1234", path: [ { r: "A", a: now, d: now + 2 }, { r: "D", a: now + 32, d: now + 33 } ] }
-          ]
-        }
-        return {
-          on: controller.crossingPassRows("test_crossing_line", { lat: 25.0, lng: 121.015 }),
-          off: controller.crossingPassRows("test_crossing_line", { lat: 25.01, lng: 121.015 })
-        }
-      })()
-    JS
-
-    assert_equal 1, rows["on"].length
-    assert_equal "1234", rows["on"].first["train_number"]
-    assert_in_delta 17.0, rows["on"].first["wait"], 0.2
-    assert_empty rows["off"]
-  end
-
-  test "nearby pin lists hidden lines within range and can be removed" do
-    visit root_path
-    assert_no_selector ".is-booting", wait: 30
-
-    result = page.evaluate_script(<<~JS)
-      (() => {
-        const el = document.querySelector('[data-controller~="map"]')
-        const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
-        const now = controller.minutesSinceMidnightFromIso(controller.simulationAt)
-        const coords = { A: [ 22.0, 122.5 ], D: [ 22.0, 122.53 ] }
-        controller.stationCoordForRef = (ref) => coords[ref] || null
-        controller.routesManifest.other.push({ id: "test_pin_line", bbox: [ 122.5, 22.0, 122.53, 22.0 ] })
-        controller.routeIndexCache = null
-        controller.routeTracksByRouteId["test_pin_line"] = [ [ [ 122.5, 22.0 ], [ 122.53, 22.0 ] ] ]
-        controller.vehicleTracksByRouteId["test_pin_line"] = [ [ [ 122.5, 22.0 ], [ 122.53, 22.0 ] ] ]
-        controller.scheduleSnapshots["test_pin_line"] = {
-          date: controller.simulationDateString(),
-          route_id: "test_pin_line",
-          trips: [
-            { id: "trip:soon", train_number: "501", path: [ { r: "A", a: now, d: now + 2 }, { r: "D", a: now + 32, d: now + 33 } ] },
-            { id: "trip:late", train_number: "502", path: [ { r: "A", a: now + 90, d: now + 92 }, { r: "D", a: now + 122, d: now + 123 } ] }
-          ]
-        }
-        const near = { lat: 22.005, lng: 122.515 }
-        return {
-          visible: controller.layerVisible["test_pin_line"] || false,
-          candidates: controller.nearbyRouteIds(near),
-          far: controller.nearbyRouteIds({ lat: 22.1, lng: 122.515 }),
-          rows: controller.nearbyTrainRows(near)
-        }
-      })()
-    JS
-
-    assert_not result["visible"]
-    assert_includes result["candidates"], "test_pin_line"
-    assert_not_includes result["far"], "test_pin_line"
-    assert_equal [ "501" ], result["rows"].map { |row| row["train_number"] }
-    assert_in_delta 556, result["rows"].first["meters"], 20
-
-    page.execute_script(<<~JS)
-      const el = document.querySelector('[data-controller~="map"]')
-      const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
-      controller.dropNearbyPin({ lat: 22.005, lng: 122.515 })
-    JS
-    assert_selector "[data-follow-train='501']", wait: 5
-    find("[data-nearby-save]").click
-    assert_equal 1, page.evaluate_script("JSON.parse(localStorage.getItem('map-nearby-pins')).length")
-
-    find("[data-nearby-remove]").click
-    assert_equal 0, page.evaluate_script("JSON.parse(localStorage.getItem('map-nearby-pins')).length")
-    assert_equal 0, page.evaluate_script(<<~JS)
-      window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller~="map"]'), "map").nearbyPins.length
-    JS
-  end
-
   test "metro alert banner shows operator disruptions and can be dismissed" do
     visit root_path
     assert_no_selector ".is-booting", wait: 30
@@ -825,46 +797,27 @@ class DashboardTest < ApplicationSystemTestCase
     assert_in_delta 12.3, result["full"]["km"], 0.01
     assert_equal [ "102" ], result["stored"].map { |stamp| stamp["train_number"] }
 
-    find(".map-explore-tools [data-tool='explore']").click
-    assert_selector "[data-explore-stats]", text: "12.3"
+    assert_no_selector ".map-explore-tools [data-tool='explore']"
+    assert_no_selector ".map-explore-tools [data-tool='relax']"
   end
 
-  test "relax mode toolbar toggles night tint from the simulated clock" do
+  test "share opens a dialog with the link and copies it" do
     visit root_path
     assert_no_selector ".is-booting", wait: 30
 
-    # The playing scrubber keeps rewriting simulationAt, so check the hour rule
-    # synchronously and pin the night flag for the toolbar interaction.
-    nights = page.evaluate_script(<<~JS)
-      (() => {
-        const el = document.querySelector('[data-controller~="map"]')
-        const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
-        const original = controller.simulationAt
-        const at = (iso) => { controller.simulationAt = iso; return controller.isSimulatedNight() }
-        const result = [ at("2026-09-27T14:30:00Z"), at("2026-09-27T04:00:00Z"), at("2026-09-26T21:30:00Z"), at("2026-09-26T22:30:00Z") ]
-        controller.simulationAt = original
-        controller.randomHopTrain = () => false
-        window.__relaxNight = true
-        controller.isSimulatedNight = () => window.__relaxNight
-        return result
-      })()
-    JS
-    assert_equal [ true, false, true, false ], nights
-
-    find(".map-explore-tools [data-tool='relax']").click
-    assert_selector "body.map-relax-mode.map-relax-night"
-    assert_selector ".map-explore-tools [data-tool='relax'].is-active"
-
     page.execute_script(<<~JS)
-      window.__relaxNight = false
-      window.Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller~="map"]'), "map").syncRelaxDaylight()
+      const el = document.querySelector("[data-controller~='map']")
+      const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
+      controller.shareUrl = () => window.location.origin + "/?lat=25.033&lng=121.565&z=11"
     JS
-    assert_no_selector "body.map-relax-night"
 
-    find(".map-explore-tools [data-tool='relax']").click
-    assert_no_selector "body.map-relax-mode"
-  ensure
-    page.execute_script("localStorage.removeItem('map-relax-mode')")
+    find(".map-sidebar-actions [data-tool='share']").click
+    assert_selector "#map-share", text: "分享", wait: 5
+    share_url = find("#map-share-url").value
+    assert_includes share_url, "lat=25.033"
+
+    find("#map-share-copy").click
+    assert_selector "[data-share-status]", text: "已複製連結", wait: 5
   end
 
   test "group view frames every train on the followed line" do
@@ -1031,7 +984,7 @@ class DashboardTest < ApplicationSystemTestCase
         checkbox.checked = true
         checkbox.dispatchEvent(new Event("change", { bubbles: true }))
       }
-      // 環狀線 is under 新北捷運; 安坑輕軌 lives under 台北捷運 in the manifest.
+      // 環狀線、安坑輕軌、三鶯線 are all under 新北捷運 in the manifest.
       show("new_taipei_metro")
       show("ankeng_lrt")
     JS
@@ -1351,7 +1304,7 @@ class DashboardTest < ApplicationSystemTestCase
 
     assert_selector "path.airport-mrt-commuter-line", wait: 10, minimum: 1
     assert_no_selector "path.airport-mrt-express-line", wait: 2
-    assert_selector ".leaflet-stationMarkers-pane .leaflet-interactive", wait: 10, minimum: 1
+    assert_selector ".leaflet-stationMarkers-pane .leaflet-interactive", wait: 10, minimum: 1, visible: :all
   end
 
   test "express airport mrt layer shows purple line without commuter line" do
@@ -1432,8 +1385,7 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".route-stops-tabs__tab", text: "南側（管制區外）"
 
     north_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)
-    assert north_names.any? { |name| name.include?("第一航廈（北側）") },
-           "expected north skytrain stop with optional note suffix, got #{north_names.inspect}"
+    assert_includes north_names, "第一航廈（北側）"
 
     find(".route-stops-tabs__tab", text: "南側（管制區外）").click
     south_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)

@@ -59,7 +59,7 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
   end
 
   test "紅55區 short-turn reverses from Taipei City University of Science and Technology to Xueyuan Rd" do
-    turnaround = Geojson::BusShapePatches::TURNAROUNDS.fetch("taipei_hong55sh").first
+    turnaround = Geojson::BusShapePatches::TURNAROUNDS.fetch("taipei_r55sh").first
     line = [
       [ 121.466216, 25.131778 ],
       [ 121.46750, 25.13270 ],
@@ -67,7 +67,7 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     ]
     data = {
       "type" => "FeatureCollection",
-      "properties" => { "id" => "taipei_hong55sh" },
+      "properties" => { "id" => "taipei_r55sh" },
       "features" => [ route(0, line) ]
     }
 
@@ -105,6 +105,155 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     assert_in_delta turnaround[:until][0], patched.last[0], 0.0005
     assert_in_delta turnaround[:until][1], patched.last[1], 0.0005
     assert_operator patched.length, :>, line.length + 50
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "綠9北新國小 continues from 寶橋中興路口 down 中興路 to 中興中正路口" do
+    sibling = Geojson::BusLayout.find_geojson("new_taipei_g9")
+    skip "new_taipei_g9.geojson missing" unless sibling&.exist?
+
+    %w[
+      new_taipei_g9_s_9a3bca423d
+      new_taipei_g9_s_9a3bca423d_cdc5d2add6
+    ].each do |route_id|
+      turnaround = Geojson::BusShapePatches::SIBLING_TURNAROUNDS.fetch(route_id).first
+      tip = turnaround[:from]
+      line = [ [ 121.544825536418, 24.9746588144497 ], tip.dup ]
+      data = {
+        "type" => "FeatureCollection",
+        "properties" => { "id" => route_id },
+        "features" => [ route(0, line) ]
+      }
+
+      assert Geojson::BusShapePatches.process_collection!(data), route_id
+
+      patched = data["features"].first.dig("geometry", "coordinates")
+      assert_equal line.first, patched.first
+      assert_in_delta turnaround[:until][0], patched.last[0], 0.0005, route_id
+      assert_in_delta turnaround[:until][1], patched.last[1], 0.0005, route_id
+      # Southbound on 中興路: lon stays ~121.546–121.548 then eases west.
+      mid = patched[line.length + (patched.length - line.length) / 2]
+      assert_operator mid[1], :<, tip[1], "#{route_id} should head south on 中興路"
+      assert_operator patched.length, :>, line.length + 10, route_id
+      assert_not Geojson::BusShapePatches.process_collection!(data), route_id
+    end
+  end
+
+  test "小7 collapses Beitou out-and-back onto one road and trims inbound mountain redo" do
+    patches = Geojson::BusShapePatches::PATCHES.fetch("taipei_s7")
+    outbound = patches.find { |entry| entry[:direction] == 0 }
+    inbound = patches.find { |entry| entry[:direction] == 1 }
+
+    # Parallel south/north Beitou legs (offset ~40 m) plus a mountain redo stub.
+    wrong_out = [
+      outbound[:from].dup,
+      [ 121.49648, 25.13421 ],
+      [ 121.49794, 25.13221 ],
+      [ 121.49674, 25.13421 ],
+      outbound[:to].dup
+    ]
+    wrong_in = [
+      inbound[:from].dup,
+      [ 121.51314, 25.14126 ],
+      [ 121.51207, 25.14598 ],
+      [ 121.50104, 25.13980 ],
+      inbound[:to].dup
+    ]
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => { "id" => "taipei_s7" },
+      "features" => [ route(0, wrong_out), route(1, wrong_in) ]
+    }
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out = data["features"].find { |feature|
+      feature.dig("properties", "feature_type") == "route" && feature.dig("properties", "direction").to_s == "0"
+    }.dig("geometry", "coordinates")
+    inn = data["features"].find { |feature|
+      feature.dig("properties", "feature_type") == "route" && feature.dig("properties", "direction").to_s == "1"
+    }.dig("geometry", "coordinates")
+
+    beitou = [ 121.4979382, 25.1322089 ]
+    ib = out.each_index.min_by { |index| Geojson::BusLoopCloser.meters_between(out[index], beitou) }
+    before = out[[ ib - 40, 0 ].max...ib]
+    after = out[(ib + 1)...[ ib + 41, out.length ].min]
+    exact = after.count { |point| before.any? { |other| other == point } }
+    assert_operator exact, :>=, 20
+
+    hua = inbound[:from]
+    park = inbound[:to]
+    ih = inn.each_index.min_by { |index| Geojson::BusLoopCloser.meters_between(inn[index], hua) }
+    ip = inn.each_index.min_by { |index| Geojson::BusLoopCloser.meters_between(inn[index], park) }
+    span = inn[ih..ip].each_cons(2).sum { |a, b| Geojson::BusLoopCloser.meters_between(a, b) }
+    assert_operator span, :<, 800
+
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "小6 replaces the Beitou peak-detour hairpin with the 小7 corridor" do
+    patch = Geojson::BusShapePatches::PATCHES.fetch("taipei_s6").first
+    # TDX-style wrong path: west via 452巷, into the bay, hairpin north, back, loop again.
+    wrong = [
+      patch[:from].dup,
+      [ 121.495593, 25.133177 ],
+      [ 121.496214, 25.131336 ],
+      [ 121.497484, 25.132625 ],
+      [ 121.496201, 25.134555 ],
+      [ 121.497462, 25.132696 ],
+      [ 121.498519, 25.131560 ],
+      patch[:to].dup
+    ]
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => { "id" => "taipei_s6" },
+      "features" => [ route(0, wrong) ]
+    }
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    patched = data["features"].first.dig("geometry", "coordinates")
+    assert_equal patch[:from], patched.first
+    assert_in_delta patch[:to][0], patched.last[0], 0.00001
+    assert_in_delta patch[:to][1], patched.last[1], 0.00001
+    assert_operator patched.length, :>, 50
+    assert_operator patched.map(&:first).min, :>, 121.4960
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "小1本線 continues past 奇頭 to 內溝 on the shared road" do
+    qitou = Geojson::BusShapePatches::S1_QITOU
+    neigou = Geojson::BusShapePatches::S1_NEIGOU
+    spur = Geojson::BusShapePatches::S1_NEIGOU_SPUR.map(&:dup)
+    outbound = [ [ 121.62361, 25.078715 ], qitou.dup ]
+    inbound = spur + spur.reverse[1..] + [ [ 121.62288, 25.07715 ] ]
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => { "id" => "taipei_s1", "name" => "小1", "color" => "#DB2777" },
+      "features" => [
+        route(0, outbound),
+        route(1, inbound),
+        station(0, "奇頭", qitou),
+        station(1, "內溝", neigou),
+        station(1, "奇頭", [ 121.6237679, 25.08546771 ])
+      ]
+    }
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out = data["features"].find { |feature|
+      feature.dig("properties", "feature_type") == "route" && feature.dig("properties", "direction").to_s == "0"
+    }.dig("geometry", "coordinates")
+    inn = data["features"].find { |feature|
+      feature.dig("properties", "feature_type") == "route" && feature.dig("properties", "direction").to_s == "1"
+    }.dig("geometry", "coordinates")
+    assert_operator Geojson::BusLoopCloser.meters_between(out.last, neigou), :<, 40
+    assert_operator Geojson::BusLoopCloser.meters_between(inn.first, neigou), :<, 40
+    assert data["features"].any? { |feature|
+      feature.dig("properties", "feature_type") == "station" &&
+        feature.dig("properties", "direction").to_s == "0" &&
+        feature.dig("properties", "name") == "內溝"
+    }
     assert_not Geojson::BusShapePatches.process_collection!(data)
   end
 
@@ -163,6 +312,29 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     assert_in_delta turnaround[:path].last[0], patched.last[0], 0.00001
     assert_in_delta turnaround[:path].last[1], patched.last[1], 0.00001
     assert patched.any? { |point| Geojson::BusLoopCloser.meters_between(point, [ 121.5341982, 25.0208673 ]) < 5 }
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "藍17 inbound continues past 音樂公園 into 五福新村" do
+    turnaround = Geojson::BusShapePatches::TURNAROUNDS.fetch("new_taipei_bl17").first
+    line = [
+      [ 121.48004035795127, 25.026113046777816 ],
+      [ 121.480960609195, 25.0266944187251 ],
+      turnaround[:from].dup
+    ]
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => { "id" => "new_taipei_bl17" },
+      "features" => [ route(1, line) ]
+    }
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    patched = data["features"].first.dig("geometry", "coordinates")
+    assert_equal line.first(2), patched.first(2)
+    assert_in_delta turnaround[:path].last[0], patched.last[0], 0.00001
+    assert_in_delta turnaround[:path].last[1], patched.last[1], 0.00001
+    assert patched.any? { |point| Geojson::BusLoopCloser.meters_between(point, [ 121.482762, 25.027708 ]) < 5 }
     assert_not Geojson::BusShapePatches.process_collection!(data)
   end
 
@@ -256,6 +428,39 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     assert_operator Geojson::BusLoopCloser.meters_between(back.first, start_at), :<, 40
     assert_operator Geojson::BusLoopCloser.meters_between(out.last, tip), :>, 100
     assert_operator Geojson::BusLoopCloser.meters_between(back.first, tip), :>, 100
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "藍31 stops at 五福新村 instead of continuing into 田單街" do
+    stop = Geojson::BusShapePatches::START_TRIMS.fetch("new_taipei_bl31").first[:at]
+    tip = [ 121.482512, 25.028155 ]
+    outbound = [
+      tip.dup,
+      [ 121.482621, 25.027863 ],
+      [ 121.482614, 25.027761 ],
+      [ 121.482531, 25.027693 ],
+      [ 121.481633, 25.027399 ]
+    ]
+    inbound = [
+      [ 121.481870, 25.027177 ],
+      [ 121.482733, 25.027317 ],
+      [ 121.482826, 25.027465 ],
+      tip.dup
+    ]
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => { "id" => "new_taipei_bl31" },
+      "features" => [ route(0, outbound), route(1, inbound) ]
+    }
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out = data["features"][0].dig("geometry", "coordinates")
+    back = data["features"][1].dig("geometry", "coordinates")
+    assert_operator Geojson::BusLoopCloser.meters_between(out.first, tip), :>, 30
+    assert_operator Geojson::BusLoopCloser.meters_between(back.last, tip), :>, 30
+    assert_operator Geojson::BusLoopCloser.meters_between(out.first, stop), :<, 40
+    assert_operator Geojson::BusLoopCloser.meters_between(back.last, stop), :<, 40
     assert_not Geojson::BusShapePatches.process_collection!(data)
   end
 
@@ -480,6 +685,94 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     names = data["features"].select { |feature| feature.dig("properties", "feature_type") == "station" }
       .map { |feature| feature.dig("properties", "name") }
     assert_equal [ "政大一" ], names
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "drops 綠11 不經公訓正門 spur out to the main gate and back" do
+    leave0 = [ 121.5612167, 25.0022359 ]
+    tip0 = [ 121.5607444, 25.0032611 ]
+    leave1 = [ 121.5612121, 25.002236 ]
+    tip1 = [ 121.5607443, 25.0032588 ]
+    outbound = [
+      [ 121.5620, 25.0020 ], leave0, [ 121.5609, 25.0028 ], tip0, [ 121.5609, 25.0028 ], leave0, [ 121.5626, 25.0035 ]
+    ]
+    inbound = [
+      [ 121.5626, 25.0035 ], leave1, [ 121.5609, 25.0028 ], tip1, [ 121.5609, 25.0028 ], leave1, [ 121.5620, 25.0020 ]
+    ]
+    gate0 = station(0, "公訓正門", tip0)
+    gate1 = station(1, "公訓正門", tip1)
+    kept = station(0, "萬美社區", [ 121.5626, 25.0035 ])
+    data = collection(route(0, outbound), route(1, inbound), gate0, gate1, kept)
+    data["properties"]["id"] = "taipei_g11"
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out_line, in_line = data["features"].select { |feature| feature.dig("properties", "feature_type") == "route" }
+      .map { |feature| feature.dig("geometry", "coordinates") }
+    assert_equal [ outbound[0], leave0, leave0, outbound[-1] ], out_line
+    assert_equal [ inbound[0], leave1, leave1, inbound[-1] ], in_line
+    names = data["features"].select { |feature| feature.dig("properties", "feature_type") == "station" }
+      .map { |feature| feature.dig("properties", "name") }
+    assert_equal [ "萬美社區" ], names
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "drops 棕20 本線 spur down to 美堤碼頭" do
+    leave0 = [ 121.5562756187781, 25.07988472272657 ]
+    tip0 = [ 121.5564289, 25.0765428 ]
+    leave1 = [ 121.556290260351, 25.0796789449359 ]
+    tip1 = [ 121.5564307, 25.07655 ]
+    outbound = [
+      [ 121.5575, 25.0800 ], leave0, [ 121.5563, 25.0780 ], tip0, [ 121.5563, 25.0780 ], leave0, [ 121.5564, 25.0810 ]
+    ]
+    inbound = [
+      [ 121.5564, 25.0810 ], leave1, [ 121.5563, 25.0780 ], tip1, [ 121.5563, 25.0780 ], leave1, [ 121.5575, 25.0800 ]
+    ]
+    pier0 = station(0, "美堤碼頭", tip0)
+    pier1 = station(1, "美堤碼頭", tip1)
+    kept = station(0, "大直美堤花園二", [ 121.5575, 25.0800 ])
+    data = collection(route(0, outbound), route(1, inbound), pier0, pier1, kept)
+    data["properties"]["id"] = "taipei_br20"
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out_line, in_line = data["features"].select { |feature| feature.dig("properties", "feature_type") == "route" }
+      .map { |feature| feature.dig("geometry", "coordinates") }
+    assert_equal [ outbound[0], leave0, leave0, outbound[-1] ], out_line
+    assert_equal [ inbound[0], leave1, leave1, inbound[-1] ], in_line
+    names = data["features"].select { |feature| feature.dig("properties", "feature_type") == "station" }
+      .map { |feature| feature.dig("properties", "name") }
+    assert_equal [ "大直美堤花園二" ], names
+    assert_not Geojson::BusShapePatches.process_collection!(data)
+  end
+
+  test "drops 和平幹線 本線 spur out to 世界山莊 and back" do
+    leave0 = [ 121.566623, 25.005538 ]
+    tip0 = [ 121.5657205, 25.0070352 ]
+    leave1 = [ 121.561838, 25.012000 ]
+    tip1 = [ 121.5650733, 25.00736182 ]
+    # Keep the post-spur tips near each leave so the chord does not skim the spur tip.
+    outbound = [
+      [ 121.5678, 25.0051 ], leave0, [ 121.5662, 25.0062 ], tip0, [ 121.5662, 25.0062 ], leave0, [ 121.5670, 25.0052 ]
+    ]
+    inbound = [
+      [ 121.5610, 25.0124 ], leave1, [ 121.5643, 25.0077 ], tip1, [ 121.5643, 25.0077 ], leave1, [ 121.5612, 25.0125 ]
+    ]
+    spur0 = station(0, "世界山莊(和平)", tip0)
+    spur1 = station(1, "世界山莊(和平)", tip1)
+    kept = station(0, "名門社區", [ 121.5670, 25.0052 ])
+    data = collection(route(0, outbound), route(1, inbound), spur0, spur1, kept)
+    data["properties"]["id"] = "taipei_ml_a1363961dd"
+
+    assert Geojson::BusShapePatches.process_collection!(data)
+
+    out_line, in_line = data["features"].select { |feature| feature.dig("properties", "feature_type") == "route" }
+      .map { |feature| feature.dig("geometry", "coordinates") }
+    assert_equal [ outbound[0], leave0, leave0, outbound[-1] ], out_line
+    assert_equal [ inbound[0], leave1, leave1, inbound[-1] ], in_line
+    names = data["features"].select { |feature| feature.dig("properties", "feature_type") == "station" }
+      .map { |feature| feature.dig("properties", "name") }
+    assert_equal [ "名門社區" ], names
     assert_not Geojson::BusShapePatches.process_collection!(data)
   end
 
@@ -710,7 +1003,7 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
 
   test "紅5 outbound turns at 劍潭路／基河路 after 北藝中心 before the return tip" do
     turnaround = Geojson::BusShapePatches::HONG5_JIANTAN_TURNAROUND
-    %w[taipei_hong5_2441bedf1c taipei_hong5_312257b87e].each do |route_id|
+    %w[taipei_r5_2441bedf1c taipei_r5_312257b87e].each do |route_id|
       line = [
         [ 121.5254186, 25.0853438 ],
         [ 121.5253923, 25.0852817 ],
@@ -735,7 +1028,7 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
   end
 
   test "紅7 outbound turns south at 萬金路口 instead of overshooting 153弄" do
-    patch = Geojson::BusShapePatches::PATCHES.fetch("taipei_hong7").first
+    patch = Geojson::BusShapePatches::PATCHES.fetch("taipei_r7").first
     north_tip = [ 121.486318, 25.110536 ]
     line = [
       [ 121.49004, 25.10978 ],
@@ -746,7 +1039,7 @@ class Geojson::BusShapePatchesTest < ActiveSupport::TestCase
     ]
     data = {
       "type" => "FeatureCollection",
-      "properties" => { "id" => "taipei_hong7" },
+      "properties" => { "id" => "taipei_r7" },
       "features" => [ route(0, line) ]
     }
 

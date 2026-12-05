@@ -1,0 +1,129 @@
+{
+  "type": "FeatureCollection",
+  "name": "飛機華信 松山－金門",
+  "properties": {
+    "source": "華信 松山－金門 國內線。班次取自 2026 年 12 月航班時刻表（12/01–12/31），實際以航空公司公告為準。",
+    "network": "飛機",
+    "ref": "AE TSA–KNH"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "route",
+        "ref": "AE TSA–KNH",
+        "name": "華信 松山－金門",
+        "name_en": "Mandarin Songshan–Kinmen",
+        "color": "#7c3aed",
+        "track_source": "observed"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            121.5525,
+            25.0697
+          ],
+          [
+            121.5721,
+            25.0683
+          ],
+          [
+            121.6386,
+            25.0345
+          ],
+          [
+            121.6449,
+            25.0241
+          ],
+          [
+            121.6426,
+            25.0135
+          ],
+          [
+            121.6322,
+            25.0051
+          ],
+          [
+            121.5988,
+            24.9969
+          ],
+          [
+            120.7075,
+            24.3669
+          ],
+          [
+            120.0462,
+            23.8925
+          ],
+          [
+            119.3283,
+            23.7234
+          ],
+          [
+            119.312,
+            23.7235
+          ],
+          [
+            119.2701,
+            23.7476
+          ],
+          [
+            118.9153,
+            23.9727
+          ],
+          [
+            118.8448,
+            24.0096
+          ],
+          [
+            118.3084,
+            24.4048
+          ],
+          [
+            118.3593,
+            24.4279
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "TSA",
+        "airport_code": "TSA",
+        "name": "台北松山機場",
+        "name_en": "Taipei Songshan Airport",
+        "line": "華信 松山－金門",
+        "color": "#7c3aed"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          121.5525,
+          25.0697
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "KNH",
+        "airport_code": "KNH",
+        "name": "金門尚義機場",
+        "name_en": "Kinmen Airport",
+        "line": "華信 松山－金門",
+        "color": "#7c3aed"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          118.3593,
+          24.4279
+        ]
+      }
+    }
+  ]
+}

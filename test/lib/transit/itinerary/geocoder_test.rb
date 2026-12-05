@@ -88,6 +88,20 @@ class Transit::ItineraryGeocoderTest < ActiveSupport::TestCase
     assert_equal [], Transit::Itinerary::Geocoder.search("台北101", api_key: nil)
   end
 
+  test "area label keeps city and district without village" do
+    components = [
+      { "long_name" => "光復路一段", "types" => [ "route" ] },
+      { "long_name" => "東區", "types" => [ "administrative_area_level_3", "political" ] },
+      { "long_name" => "新竹市", "types" => [ "administrative_area_level_1", "political" ] },
+      { "long_name" => "台灣", "types" => [ "country", "political" ] }
+    ]
+    assert_equal "新竹市東區", Transit::Itinerary::Geocoder.send(:area_label, components)
+    assert_equal "新竹市東區東門里", Transit::Itinerary::Geocoder.send(
+      :admin_label,
+      components + [ { "long_name" => "東門里", "types" => [ "administrative_area_level_4" ] } ]
+    )
+  end
+
   private
 
   def stub_geocode(payload)

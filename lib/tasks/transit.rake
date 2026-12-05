@@ -138,3 +138,25 @@ namespace :transit do
   desc "Sync catalog and load sample + other + sugar railway schedules"
   task prepare_schedules: %i[sync_catalog seed_sample_schedules seed_other_schedules seed_sugar_schedules]
 end
+
+namespace :fares do
+  desc "Import metro + HSR origin–destination fares from TDX into lib/transit/fare_data (OPERATORS=TRTC,KRTC HSR=0 to limit)"
+  task import: :environment do
+    operators = ENV["OPERATORS"].present? ? ENV["OPERATORS"].split(",").map(&:strip) : Transit::FareLookup::MetroFares::OPERATORS.keys
+    result = Transit::FareLookup::Importer.new(
+      client: Transit::TdxClient.new(ignore_breaker: true), logger: ->(message) { puts message }
+    ).call(
+      operators:, hsr: ENV.fetch("HSR", "1") != "0"
+    )
+    result.each { |name, count| puts "#{name}: #{count ? "#{count} stations" : "FAILED (re-run later)"}" }
+  end
+end
+
+namespace :traffic do
+  desc "Import road sections + shapes for the nationwide congestion layer (TDX_TRAFFIC_ENABLED=1 or TDX_ENABLED=1; ONLY=Taipei,Highway for some feeds)"
+  task import: :environment do
+    only = ENV["ONLY"].to_s.split(",").map(&:strip).reject(&:empty?)
+    count = Transit::RoadTraffic.import!(only: only.presence, log: ->(line) { puts line })
+    puts "wrote #{count} road sections to #{Transit::RoadTraffic.directory}"
+  end
+end

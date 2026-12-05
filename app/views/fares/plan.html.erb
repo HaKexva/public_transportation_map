@@ -1,0 +1,103 @@
+<% content_for :title, "#{t("fare_lookup.plan.name")} · #{t("fares.title")}" %>
+
+<div class="fare-layout fixed inset-0 flex flex-col overflow-hidden bg-background md:flex-row">
+<%= render Views::Fares::Sidebar.new %>
+
+<main class="fare-main min-h-0 min-w-0 flex-1 overflow-y-auto">
+<div
+  class="fare-page mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6"
+  data-controller="fare"
+  data-fare-labels-value="<%= t("fares").to_json %>"
+  data-fare-url-value="<%= api_fares_path %>"
+  data-fare-places-url-value="<%= places_api_itineraries_path %>"
+>
+  <header class="border-b border-border pb-4">
+    <%= link_to t("fare_lookup.back"), fare_path, class: "fare-back" %>
+    <h1 class="mt-1 text-xl font-semibold tracking-tight"><%= t("fare_lookup.plan.name") %></h1>
+    <p class="mt-1 text-sm text-muted-foreground"><%= t("fares.subtitle") %></p>
+  </header>
+
+  <form class="space-y-4" data-action="submit->fare#submit" novalidate>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div class="relative space-y-1.5">
+        <label class="text-xs font-medium text-muted-foreground" for="fare-origin"><%= t("fares.origin") %></label>
+        <input id="fare-origin" type="text" autocomplete="off" placeholder="<%= t("fares.place_placeholder") %>"
+               class="fare-select"
+               data-fare-target="origin" data-fare-field="origin" data-action="input->fare#searchPlaces keydown.esc->fare#closeSuggestions">
+        <ul class="fare-suggestions hidden" role="listbox" data-fare-target="originResults"></ul>
+      </div>
+      <div class="relative space-y-1.5">
+        <label class="text-xs font-medium text-muted-foreground" for="fare-destination"><%= t("fares.destination") %></label>
+        <input id="fare-destination" type="text" autocomplete="off" placeholder="<%= t("fares.place_placeholder") %>"
+               class="fare-select"
+               data-fare-target="destination" data-fare-field="destination" data-action="input->fare#searchPlaces keydown.esc->fare#closeSuggestions">
+        <ul class="fare-suggestions hidden" role="listbox" data-fare-target="destinationResults"></ul>
+      </div>
+    </div>
+
+    <div class="space-y-1.5">
+      <label class="text-xs font-medium text-muted-foreground" for="fare-depart"><%= t("fares.depart") %></label>
+      <input id="fare-depart" type="datetime-local" value="<%= @depart_default.strftime("%Y-%m-%dT%H:%M") %>"
+             class="fare-select sm:w-64" data-fare-target="depart">
+    </div>
+
+    <fieldset class="space-y-1.5">
+      <legend class="text-xs font-medium text-muted-foreground"><%= t("fares.modes_label") %></legend>
+      <div class="mode-chips">
+        <% (Transit::Itinerary::Router::MODES - %w[bike]).each do |mode| %>
+          <label class="mode-chip">
+            <input type="checkbox" value="<%= mode %>" class="sr-only" checked
+                   data-fare-target="mode" data-action="change->fare#changeMode">
+            <span><%= t("map.itinerary.kinds.#{mode}") %></span>
+          </label>
+        <% end %>
+      </div>
+    </fieldset>
+
+    <fieldset class="space-y-1.5">
+      <legend class="text-xs font-medium text-muted-foreground"><%= t("fares.passenger_label") %></legend>
+      <div class="flex flex-wrap gap-2" role="radiogroup">
+        <% @passenger_types.each_with_index do |type, index| %>
+          <label class="fare-chip">
+            <input type="radio" name="passenger" value="<%= type %>" class="sr-only" <%= "checked" if index.zero? %>
+                   data-fare-target="passenger" data-action="change->fare#render">
+            <span><%= t("fares.passenger.#{type}") %></span>
+          </label>
+        <% end %>
+      </div>
+    </fieldset>
+
+    <fieldset class="space-y-1.5">
+      <legend class="text-xs font-medium text-muted-foreground"><%= t("fares.payment_label") %></legend>
+      <div class="flex flex-wrap gap-2" role="radiogroup">
+        <label class="fare-chip">
+          <input type="radio" name="payment" value="card" class="sr-only" checked data-fare-target="payment" data-action="change->fare#render">
+          <span><%= t("fares.payment.card") %></span>
+        </label>
+        <label class="fare-chip">
+          <input type="radio" name="payment" value="cash" class="sr-only" data-fare-target="payment" data-action="change->fare#render">
+          <span><%= t("fares.payment.cash") %></span>
+        </label>
+      </div>
+      <p class="text-xs text-muted-foreground"><%= t("fares.payment_hint") %></p>
+    </fieldset>
+
+    <button type="submit" disabled class="inline-flex h-10 items-center rounded-md bg-primary px-5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50" data-fare-target="submit">
+      <%= t("fares.submit") %>
+    </button>
+  </form>
+
+  <p class="min-h-[1.25rem] text-sm" data-fare-target="status" aria-live="polite"></p>
+  <ol class="space-y-3" data-fare-target="results"></ol>
+
+  <section class="rounded-lg border border-border bg-muted/30 p-3 text-xs leading-relaxed text-muted-foreground">
+    <p class="mb-1 font-medium text-foreground"><%= t("fares.rules_title") %></p>
+    <ul class="list-disc space-y-1 pl-4">
+      <% t("fares.rules").each do |rule| %>
+        <li><%= rule %></li>
+      <% end %>
+    </ul>
+  </section>
+</div>
+</main>
+</div>

@@ -6,7 +6,7 @@
     "name": "819副（延駛石碇）",
     "name_en": "819Sub (extended to Shiding)",
     "ref": "819副",
-    "color": "#9333EA",
+    "color": "#6D28D9",
     "city_id": "NewTaipei",
     "source": "TDX Bus Shape / StopOfRoute",
     "via": "延駛石碇",
@@ -18,7 +18,12 @@
     "destination_en": "Shiding",
     "operator_id": "16181",
     "operator": "欣欣客運",
-    "operator_en": "Shin-Shin Bus Co., Ltd."
+    "operator_en": "Shin-Shin Bus Co., Ltd.",
+    "off_days": [
+      "saturday",
+      "sunday"
+    ],
+    "daily_trips": 2
   },
   "features": [
     {
@@ -28,7 +33,7 @@
         "ref": "819副",
         "name": "819副（延駛石碇）",
         "name_en": "819Sub (extended to Shiding)",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "corners_rounded": true
       },
@@ -1817,7 +1822,7 @@
         "ref": "819副",
         "name": "819副（延駛石碇）",
         "name_en": "819Sub (extended to Shiding)",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "corners_rounded": true
       },
@@ -3523,7 +3528,7 @@
         "name": "景福街",
         "name_en": "Jingfu St.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000669"
       },
@@ -3543,7 +3548,7 @@
         "name": "溪口國小",
         "name_en": "Xikou Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165608485"
       },
@@ -3563,7 +3568,7 @@
         "name": "捷運景美站",
         "name_en": "MRT Jingmei",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165604840"
       },
@@ -3583,7 +3588,7 @@
         "name": "滬江中學",
         "name_en": "Hujiang High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2523"
       },
@@ -3603,7 +3608,7 @@
         "name": "捷運大坪林站",
         "name_en": "MRT Dapinglin Sta.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2925"
       },
@@ -3623,7 +3628,7 @@
         "name": "大坪林",
         "name_en": "Dapinglin",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2854"
       },
@@ -3643,7 +3648,7 @@
         "name": "新店郵局",
         "name_en": "Xindian Post Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2947"
       },
@@ -3663,7 +3668,7 @@
         "name": "捷運七張站",
         "name_en": "MRT Qizhang Sta.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001015"
       },
@@ -3683,7 +3688,7 @@
         "name": "北新國小",
         "name_en": "Qizhang",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001422"
       },
@@ -3703,7 +3708,7 @@
         "name": "寶橋中興路口",
         "name_en": "Baoqiao & Zhongxing Intersection",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2951"
       },
@@ -3723,7 +3728,7 @@
         "name": "寶橋中興路口一",
         "name_en": "Baoqiao and Zhongxing Intersection 1",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "4160"
       },
@@ -3743,7 +3748,7 @@
         "name": "加油站",
         "name_en": "Gas Sta.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000551"
       },
@@ -3763,7 +3768,7 @@
         "name": "寶高產業園區",
         "name_en": "Baogao Science and Intellectual Park",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000552"
       },
@@ -3783,7 +3788,7 @@
         "name": "景美女中",
         "name_en": "Jingmei Girls High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2461"
       },
@@ -3803,7 +3808,7 @@
         "name": "木新市場",
         "name_en": "Muxin Market",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000553"
       },
@@ -3823,7 +3828,7 @@
         "name": "力行國小",
         "name_en": "Lixing Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000554"
       },
@@ -3843,7 +3848,7 @@
         "name": "國泰新村(木新)",
         "name_en": "GuoTai New Village (Muxin)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "3993"
       },
@@ -3863,7 +3868,7 @@
         "name": "忠順廟",
         "name_en": "Zhongshun Temple",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000453"
       },
@@ -3883,7 +3888,7 @@
         "name": "司法新村",
         "name_en": "Sifa New Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "4028"
       },
@@ -3903,7 +3908,7 @@
         "name": "景文中學",
         "name_en": "Jingwen High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000540"
       },
@@ -3923,7 +3928,7 @@
         "name": "木南公園",
         "name_en": "Munan Park",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "50681"
       },
@@ -3943,7 +3948,7 @@
         "name": "指南路口",
         "name_en": "Zhinan Rd. Entrance",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2426"
       },
@@ -3963,7 +3968,7 @@
         "name": "文山行政中心(木新)",
         "name_en": "Wenshan Dist. Admin. Center (Muxin)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165603391"
       },
@@ -3983,7 +3988,7 @@
         "name": "萬壽橋頭(木柵)",
         "name_en": "Wanshou Bridge (Muzha)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000541"
       },
@@ -4003,7 +4008,7 @@
         "name": "萬芳路口",
         "name_en": "Wanfang Rd. Entrance",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2499"
       },
@@ -4023,7 +4028,7 @@
         "name": "木柵高工",
         "name_en": "Muzha Vocational High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001413"
       },
@@ -4043,7 +4048,7 @@
         "name": "捷運木柵站",
         "name_en": "MRT Muzha Station",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2440"
       },
@@ -4063,7 +4068,7 @@
         "name": "博嘉國小",
         "name_en": "Bojia Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2454"
       },
@@ -4083,7 +4088,7 @@
         "name": "風動石",
         "name_en": "Fengdongshi",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "309"
       },
@@ -4103,7 +4108,7 @@
         "name": "石壁坑",
         "name_en": "Shibikeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2400"
       },
@@ -4123,7 +4128,7 @@
         "name": "萬福橋",
         "name_en": "Wanfu Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2518"
       },
@@ -4143,7 +4148,7 @@
         "name": "象頭埔",
         "name_en": "Xiangtoupu",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2480"
       },
@@ -4163,7 +4168,7 @@
         "name": "富德",
         "name_en": "Fude",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "4143"
       },
@@ -4183,7 +4188,7 @@
         "name": "文和橋",
         "name_en": "Wenhe Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12218"
       },
@@ -4203,7 +4208,7 @@
         "name": "富德里",
         "name_en": "Fude Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "5002"
       },
@@ -4223,7 +4228,7 @@
         "name": "草地尾",
         "name_en": "Caodiwei",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2828"
       },
@@ -4243,7 +4248,7 @@
         "name": "萬順寮",
         "name_en": "Wanshunliao",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12205"
       },
@@ -4263,7 +4268,7 @@
         "name": "東南科技大學",
         "name_en": "Tungnan U.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2826"
       },
@@ -4283,7 +4288,7 @@
         "name": "台新工廠",
         "name_en": "Taixin Factory",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2825"
       },
@@ -4303,7 +4308,7 @@
         "name": "深坑郵局",
         "name_en": "Shenkeng Post Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12219"
       },
@@ -4323,7 +4328,7 @@
         "name": "深坑",
         "name_en": "Shenkeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "60125"
       },
@@ -4343,7 +4348,7 @@
         "name": "深坑區公所",
         "name_en": "Shenkeng Township Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12209"
       },
@@ -4363,7 +4368,7 @@
         "name": "深坑國小",
         "name_en": "Shenkeng Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001073"
       },
@@ -4383,7 +4388,7 @@
         "name": "變電所",
         "name_en": "Transformer Station",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12207"
       },
@@ -4403,7 +4408,7 @@
         "name": "草地頭",
         "name_en": "Caoditou",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2829"
       },
@@ -4423,7 +4428,7 @@
         "name": "深美橋",
         "name_en": "Shenmei Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001077"
       },
@@ -4443,7 +4448,7 @@
         "name": "翠谷山莊",
         "name_en": "Cuigu Shanzhuang",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12201"
       },
@@ -4463,7 +4468,7 @@
         "name": "賴仲坑",
         "name_en": "Laizhongkeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "60119"
       },
@@ -4483,7 +4488,7 @@
         "name": "土庫",
         "name_en": "Tuku",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12214"
       },
@@ -4503,7 +4508,7 @@
         "name": "僑新新村",
         "name_en": "Qiaoxin New Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "60118"
       },
@@ -4523,7 +4528,7 @@
         "name": "北深松柏街口",
         "name_en": "Beishen & Songbo Intersection",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2827"
       },
@@ -4543,7 +4548,7 @@
         "name": "八分寮",
         "name_en": "Bafenliao",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2844"
       },
@@ -4563,7 +4568,7 @@
         "name": "石碇高中",
         "name_en": "Shiding High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001093"
       },
@@ -4583,7 +4588,7 @@
         "name": "三民煤礦",
         "name_en": "Sanmin Coal Mine",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001094"
       },
@@ -4603,7 +4608,7 @@
         "name": "隆盛里",
         "name_en": "Longsheng Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "15203"
       },
@@ -4623,7 +4628,7 @@
         "name": "長潭壁",
         "name_en": "Changtanbi",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "15201"
       },
@@ -4643,7 +4648,7 @@
         "name": "雙溪口",
         "name_en": "Shuangxikou",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "12224"
       },
@@ -4663,7 +4668,7 @@
         "name": "外按橋",
         "name_en": "Waian Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "15200"
       },
@@ -4683,7 +4688,7 @@
         "name": "外石崁",
         "name_en": "Waishikan",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "109"
       },
@@ -4703,7 +4708,7 @@
         "name": "外埔",
         "name_en": "Waipu",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "15212"
       },
@@ -4723,7 +4728,7 @@
         "name": "石碇區公所",
         "name_en": "Shiding Dist. Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "60130"
       },
@@ -4743,7 +4748,7 @@
         "name": "石碇",
         "name_en": "Shiding",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001097"
       },
@@ -4763,7 +4768,7 @@
         "name": "石碇",
         "name_en": "Shiding",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001100"
       },
@@ -4783,7 +4788,7 @@
         "name": "石碇區公所",
         "name_en": "Shiding Dist. Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165603831"
       },
@@ -4803,7 +4808,7 @@
         "name": "外埔",
         "name_en": "Waipu",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "131"
       },
@@ -4823,7 +4828,7 @@
         "name": "外石崁",
         "name_en": "Waishikan",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001102"
       },
@@ -4843,7 +4848,7 @@
         "name": "外按橋",
         "name_en": "Waian Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "129"
       },
@@ -4863,7 +4868,7 @@
         "name": "雙溪口",
         "name_en": "Shuangxikou",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12223"
       },
@@ -4883,7 +4888,7 @@
         "name": "長潭壁",
         "name_en": "Changtanbi",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "267"
       },
@@ -4903,7 +4908,7 @@
         "name": "隆盛里",
         "name_en": "Longsheng Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "446"
       },
@@ -4923,7 +4928,7 @@
         "name": "三民煤礦",
         "name_en": "Sanmin Coal Mine",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "71225"
       },
@@ -4943,7 +4948,7 @@
         "name": "石碇高中",
         "name_en": "Shiding High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2846"
       },
@@ -4963,7 +4968,7 @@
         "name": "八分寮",
         "name_en": "Bafenliao",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12221"
       },
@@ -4983,7 +4988,7 @@
         "name": "北深松柏街口",
         "name_en": "Beishen & Songbo Intersection",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12215"
       },
@@ -5003,7 +5008,7 @@
         "name": "僑新新村",
         "name_en": "Qiaoxin New Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2840"
       },
@@ -5023,7 +5028,7 @@
         "name": "土庫",
         "name_en": "Tuku",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2824"
       },
@@ -5043,7 +5048,7 @@
         "name": "賴仲坑",
         "name_en": "Laizhongkeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2842"
       },
@@ -5063,7 +5068,7 @@
         "name": "翠谷山莊",
         "name_en": "Cuigu Shanzhuang",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2841"
       },
@@ -5083,7 +5088,7 @@
         "name": "深美橋",
         "name_en": "Shenmei Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2838"
       },
@@ -5103,7 +5108,7 @@
         "name": "草地頭",
         "name_en": "Caoditou",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12202"
       },
@@ -5123,7 +5128,7 @@
         "name": "變電所",
         "name_en": "Transformer Station",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2843"
       },
@@ -5143,7 +5148,7 @@
         "name": "深坑國小",
         "name_en": "Shenkeng Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001072"
       },
@@ -5163,7 +5168,7 @@
         "name": "深坑區公所",
         "name_en": "Shenkeng Township Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12208"
       },
@@ -5183,7 +5188,7 @@
         "name": "深坑",
         "name_en": "Shenkeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2830"
       },
@@ -5203,7 +5208,7 @@
         "name": "深坑郵局",
         "name_en": "Shenkeng Post Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2837"
       },
@@ -5223,7 +5228,7 @@
         "name": "台新工廠",
         "name_en": "Taixin Factory",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "60120"
       },
@@ -5243,7 +5248,7 @@
         "name": "東南科技大學",
         "name_en": "Tungnan U.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "60121"
       },
@@ -5263,7 +5268,7 @@
         "name": "萬順寮",
         "name_en": "Wanshunliao",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2839"
       },
@@ -5283,7 +5288,7 @@
         "name": "草地尾",
         "name_en": "Caodiwei",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12204"
       },
@@ -5303,7 +5308,7 @@
         "name": "富德里",
         "name_en": "Fude Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "5001"
       },
@@ -5323,7 +5328,7 @@
         "name": "文和橋",
         "name_en": "Wenhe Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "12217"
       },
@@ -5343,7 +5348,7 @@
         "name": "富德",
         "name_en": "Fude",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "4144"
       },
@@ -5363,7 +5368,7 @@
         "name": "象頭埔",
         "name_en": "Xiangtoupu",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "56114"
       },
@@ -5383,7 +5388,7 @@
         "name": "萬福橋",
         "name_en": "Wanfu Bridge",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "56112"
       },
@@ -5403,7 +5408,7 @@
         "name": "石壁坑",
         "name_en": "Shibikeng",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "56111"
       },
@@ -5423,7 +5428,7 @@
         "name": "風動石",
         "name_en": "Fengdongshi",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2429"
       },
@@ -5443,7 +5448,7 @@
         "name": "博嘉國小",
         "name_en": "Bojia Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "56110"
       },
@@ -5463,7 +5468,7 @@
         "name": "捷運木柵站",
         "name_en": "MRT Muzha Station",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "56109"
       },
@@ -5483,7 +5488,7 @@
         "name": "木柵高工",
         "name_en": "Muzha Vocational High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000543"
       },
@@ -5503,7 +5508,7 @@
         "name": "萬芳路口",
         "name_en": "Wanfang Rd. Entrance",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2497"
       },
@@ -5523,7 +5528,7 @@
         "name": "萬壽橋頭(木柵)",
         "name_en": "Wanshou Bridge (Muzha)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000521"
       },
@@ -5543,7 +5548,7 @@
         "name": "文山行政中心(木新)",
         "name_en": "Wenshan Dist. Admin. Center (Muxin)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165603390"
       },
@@ -5563,7 +5568,7 @@
         "name": "指南路口",
         "name_en": "Zhinan Rd. Entrance",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000544"
       },
@@ -5583,7 +5588,7 @@
         "name": "木南公園",
         "name_en": "Munan Park",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2521"
       },
@@ -5603,7 +5608,7 @@
         "name": "景文中學",
         "name_en": "Jingwen High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000522"
       },
@@ -5623,7 +5628,7 @@
         "name": "司法新村",
         "name_en": "Sifa New Village",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "4029"
       },
@@ -5643,7 +5648,7 @@
         "name": "忠順廟",
         "name_en": "Zhongshun Temple",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2411"
       },
@@ -5663,7 +5668,7 @@
         "name": "國泰新村(木新)",
         "name_en": "GuoTai New Village (Muxin)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "3994"
       },
@@ -5683,7 +5688,7 @@
         "name": "力行國小",
         "name_en": "Lixing Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2362"
       },
@@ -5703,7 +5708,7 @@
         "name": "木新市場",
         "name_en": "Muxin Market",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2391"
       },
@@ -5723,7 +5728,7 @@
         "name": "景美女中",
         "name_en": "Jingmei Girls High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2462"
       },
@@ -5743,7 +5748,7 @@
         "name": "寶高產業園區",
         "name_en": "Baogao Science and Intellectual Park",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2952"
       },
@@ -5763,7 +5768,7 @@
         "name": "加油站",
         "name_en": "Gas Station",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000545"
       },
@@ -5783,7 +5788,7 @@
         "name": "寶橋中興路口",
         "name_en": "Baoqiao and Zhongxing Intersection",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000546"
       },
@@ -5803,7 +5808,7 @@
         "name": "北新公寓",
         "name_en": "Beixin Apartments",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2890"
       },
@@ -5823,7 +5828,7 @@
         "name": "北新國小",
         "name_en": "Qizhang(Baoqiao Rd.)",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001187"
       },
@@ -5843,7 +5848,7 @@
         "name": "捷運七張站",
         "name_en": "MRT Qizhang Sta.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "30102"
       },
@@ -5863,7 +5868,7 @@
         "name": "新店郵局",
         "name_en": "Xindian Post Office",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "30103"
       },
@@ -5883,7 +5888,7 @@
         "name": "大坪林",
         "name_en": "Dapinglin",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165605545"
       },
@@ -5903,7 +5908,7 @@
         "name": "捷運大坪林站",
         "name_en": "MRT Dapinglin Sta.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "30105"
       },
@@ -5923,7 +5928,7 @@
         "name": "滬江中學",
         "name_en": "Hujiang High School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000547"
       },
@@ -5943,7 +5948,7 @@
         "name": "溪口國小",
         "name_en": "Xikou Elementary School",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165608487"
       },
@@ -5963,7 +5968,7 @@
         "name": "景福街",
         "name_en": "Jingfu St.",
         "line": "819副（延駛石碇）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2466"
       },

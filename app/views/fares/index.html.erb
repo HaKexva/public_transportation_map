@@ -1,0 +1,27 @@
+<% content_for :title, t("fares.title") %>
+
+<div class="fare-layout fixed inset-0 flex flex-col overflow-hidden bg-background md:flex-row">
+<%= render Views::Fares::Sidebar.new %>
+
+<main class="fare-main min-h-0 min-w-0 flex-1 overflow-y-auto">
+<div class="fare-page mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
+  <header class="border-b border-border pb-4">
+    <h1 class="text-xl font-semibold tracking-tight"><%= t("fares.title") %></h1>
+    <p class="mt-1 text-sm text-muted-foreground"><%= t("fare_lookup.hub_subtitle") %></p>
+  </header>
+
+  <nav class="fare-hub" aria-label="<%= t("fares.title") %>">
+    <% @modes.each do |mode| %>
+      <%= link_to fare_mode_path(mode), class: "fare-hub__card" do %>
+        <span class="fare-hub__name"><%= t("fare_lookup.modes.#{mode}.name") %></span>
+        <span class="fare-hub__desc"><%= t("fare_lookup.modes.#{mode}.desc") %></span>
+      <% end %>
+    <% end %>
+    <%= link_to fare_plan_path, class: "fare-hub__card fare-hub__card--plan" do %>
+      <span class="fare-hub__name"><%= t("fare_lookup.plan.name") %></span>
+      <span class="fare-hub__desc"><%= t("fare_lookup.plan.desc") %></span>
+    <% end %>
+  </nav>
+</div>
+</main>
+</div>

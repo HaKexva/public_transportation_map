@@ -47,8 +47,18 @@ class ItineraryTest < ApplicationSystemTestCase
     assert_no_selector "#layer-search"
     assert_no_selector ".map-transport-mode"
 
+    assert_button "規劃", disabled: true
+
+    # The dropdown opens while typing; plain text without a pick cannot be submitted.
     fill_in "出發地", with: "規劃起站"
+    assert_selector "#itinerary-origin + .itinerary-suggest .itinerary-suggest__item", text: "規劃起站", wait: 10
+    assert_button "規劃", disabled: true
+    find("#itinerary-origin + .itinerary-suggest .itinerary-suggest__item", text: "規劃起站", match: :first).click
+
     fill_in "目的地", with: "規劃迄站"
+    assert_selector "#itinerary-destination + .itinerary-suggest .itinerary-suggest__item", text: "規劃迄站", wait: 10
+    find("#itinerary-destination + .itinerary-suggest .itinerary-suggest__item", text: "規劃迄站", match: :first).click
+    assert_button "規劃", disabled: false
     page.execute_script("document.getElementById('itinerary-depart').value = '2026-10-26T07:50'")
     click_on "規劃"
 

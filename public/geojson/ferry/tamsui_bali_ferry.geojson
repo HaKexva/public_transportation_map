@@ -2,11 +2,15 @@
   "type": "FeatureCollection",
   "name": "渡輪淡水－八里渡輪",
   "properties": {
-    "source": "Pier-to-pier fallback geometry. © OpenStreetMap contributors, ODbL.",
+    "source": "Track geometry from OpenStreetMap ways 726025952. © OpenStreetMap contributors, ODbL.",
     "network": "渡輪",
     "ref": "TB",
     "osm_relations": [],
-    "osm_ways": []
+    "osm_ways": [
+      726025952
+    ],
+    "operator": "新北市淡水渡船",
+    "operator_en": "New Taipei Tamsui Ferry"
   },
   "features": [
     {
@@ -22,12 +26,56 @@
         "type": "LineString",
         "coordinates": [
           [
-            121.439,
-            25.1696
+            121.439038,
+            25.1695669
           ],
           [
-            121.4359,
-            25.1593
+            121.4387078,
+            25.169038
+          ],
+          [
+            121.4385086,
+            25.168669
+          ],
+          [
+            121.4382686,
+            25.1680559
+          ],
+          [
+            121.4380391,
+            25.1672487
+          ],
+          [
+            121.4378004,
+            25.1661643
+          ],
+          [
+            121.437197,
+            25.1620342
+          ],
+          [
+            121.4370635,
+            25.1613993
+          ],
+          [
+            121.4368921,
+            25.1607796
+          ],
+          [
+            121.4366526,
+            25.1601818
+          ],
+          [
+            121.4363917,
+            25.1597781
+          ],
+          [
+            121.4360988,
+            25.1594464
+          ],
+          [
+            121.43589874332922,
+            25.15930173787978
           ]
         ]
       }
@@ -38,15 +86,15 @@
         "feature_type": "station",
         "ref": "TB01",
         "name": "淡水渡船頭",
+        "name_en": "Tamsui Ferry Pier",
         "line": "淡水－八里渡輪",
-        "color": "#0891b2",
-        "name_en": "Tamsui Ferry Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          121.439,
-          25.1696
+          121.439038,
+          25.1695669
         ]
       }
     },
@@ -56,15 +104,15 @@
         "feature_type": "station",
         "ref": "TB02",
         "name": "八里渡船頭",
+        "name_en": "Bali Ferry Pier",
         "line": "淡水－八里渡輪",
-        "color": "#0891b2",
-        "name_en": "Bali Ferry Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          121.4359,
-          25.1593
+          121.43589874332922,
+          25.15930173787978
         ]
       }
     }

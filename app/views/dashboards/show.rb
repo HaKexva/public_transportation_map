@@ -9,7 +9,7 @@ module Views
         @transport_mode = if @page_mode == "plan"
           "rail"
         else
-          transport_mode.to_s.presence_in(%w[rail bus]) || "rail"
+          transport_mode.to_s.presence_in(%w[rail bus ferry flight bike]) || "rail"
         end
         super()
       end
@@ -40,7 +40,12 @@ module Views
             map_out_of_station_transfers_url_value: static_geojson_url("geojson/out_of_station_transfers.json"),
             map_carto_api_key_value: carto_api_key,
             map_google_maps_api_key_value: google_maps_api_key,
-            map_taoyuan_trunk_names_value: Geojson::BusCatalog.taoyuan_trunk_names_payload.to_json
+            map_youbike_labels_value: youbike_labels.to_json,
+            map_traffic_labels_value: traffic_labels.to_json,
+            map_bike_share_catalog_value: bike_share_catalog.to_json,
+            map_taoyuan_trunk_names_value: Geojson::BusCatalog.taoyuan_trunk_names_payload.to_json,
+            map_taipei_trunk_former_value: Geojson::BusCatalog.taipei_trunk_former_payload.to_json,
+            map_bus_frequency_holiday_value: bus_frequency_holiday_today?
           },
           aria: { busy: "true" }
         ) do
@@ -96,11 +101,15 @@ module Views
               render_page_mode_switcher
               render_transport_mode_switcher if !plan_page?
             end
-            render_time_scrubber
+            # The time panel drives live vehicle simulation, which only the
+            # route lookup pages use; planning has its own departure time.
+            render_time_scrubber unless plan_page?
             render_dashboard_route_inspector
           end
 
           render_legend_dialog
+          render_problem_report_dialog
+          render_share_dialog
         end
       end
 
@@ -112,7 +121,6 @@ module Views
           { id: "tra", label: t("map.categories.tra") },
           { id: "hsr", label: t("map.categories.hsr") },
           { id: "sugar_railway", label: t("map.categories.sugar_railway") },
-          { id: "ferry", label: t("map.categories.ferry") },
           { id: "other", label: t("map.categories.other") }
         ]
       end
@@ -157,6 +165,16 @@ module Views
         }
       end
 
+      def flight_system
+        {
+          id: "flight",
+          label: t("map.layers.flight.label"),
+          color: "#7c3aed",
+          badge: :secondary,
+          description: t("map.layers.flight.description")
+        }
+      end
+
       def bus_system
         {
           id: "bus",
@@ -197,41 +215,17 @@ module Views
       end
 
       def legend_route_lines
+        # Only the two-tone parallel is worth a legend row: the same-colour
+        # parallels (Danhai branches, airport skytrain) look like a single
+        # thicker line here and are already stated in the sidebar — the
+        # Danhai group thumb draws them side by side, and the skytrain /
+        # Danhai rows carry their own "並排" notes.
         [
           {
             label: t("map.legend_routes.airport_mrt.label"),
             note: t("map.legend_routes.airport_mrt.note"),
             style: :parallel,
             colors: [ "#0073B7", "#6A2C91" ]
-          },
-          {
-            label: t("map.legend_routes.danhai_lrt.label"),
-            note: t("map.legend_routes.danhai_lrt.note"),
-            style: :parallel,
-            colors: [ "#ED6B46", "#ED6B46" ]
-          },
-          {
-            label: t("map.legend_routes.skytrain.label"),
-            note: t("map.legend_routes.skytrain.note"),
-            style: :parallel,
-            colors: [ "#4F46E5", "#4F46E5" ]
-          }
-        ]
-      end
-
-      def legend_island_lines
-        [
-          {
-            label: t("map.legend_island.ferry.label"),
-            note: t("map.legend_island.ferry.note"),
-            color: "#0891b2",
-            style: :solid
-          },
-          {
-            label: t("map.legend_island.flight.label"),
-            note: t("map.legend_island.flight.note"),
-            color: "#7c3aed",
-            style: :dashed
           }
         ]
       end
@@ -270,12 +264,6 @@ module Views
             color: "#2563eb"
           },
           {
-            label: t("map.legend_bus.both_ways.label"),
-            note: t("map.legend_bus.both_ways.note"),
-            style: :parallel,
-            colors: [ "#2563eb", "#2563eb" ]
-          },
-          {
             label: t("map.legend_bus.joint.label"),
             note: t("map.legend_bus.joint.note"),
             style: :joint,
@@ -292,6 +280,63 @@ module Views
         ]
       end
 
+      def legend_ferry_lines
+        [
+          {
+            label: t("map.legend_ferry.route.label"),
+            note: t("map.legend_ferry.route.note"),
+            color: "#0891b2",
+            style: :solid
+          }
+        ]
+      end
+
+      def legend_ferry_markers
+        [
+          { label: t("map.legend_ferry.pier.label"), type: :station, color: "#0891b2", note: t("map.legend_ferry.pier.note") },
+          { label: t("map.legend_ferry.vessel.label"), type: :dot, color: "#0e7490", note: t("map.legend_ferry.vessel.note") }
+        ]
+      end
+
+      def legend_flight_lines
+        [
+          {
+            label: t("map.legend_flight.route.label"),
+            note: t("map.legend_flight.route.note"),
+            color: "#7c3aed",
+            style: :dashed
+          }
+        ]
+      end
+
+      def legend_flight_markers
+        [
+          { label: t("map.legend_flight.airport.label"), type: :airport, color: "#7c3aed", note: t("map.legend_flight.airport.note") },
+          { label: t("map.legend_flight.aircraft.label"), type: :dot, color: "#6d28d9", note: t("map.legend_flight.aircraft.note") }
+        ]
+      end
+
+      def legend_bike_markers
+        [
+          { label: t("map.legend_bike.available.label"), type: :bike_scale, note: t("map.legend_bike.available.note") },
+          { label: t("map.legend_bike.no_bikes.label"), type: :dot, color: "#f59e0b", note: t("map.legend_bike.no_bikes.note") },
+          { label: t("map.legend_bike.no_docks.label"), type: :dot, color: "#ef4444", note: t("map.legend_bike.no_docks.note") },
+          { label: t("map.legend_bike.closed.label"), type: :dot, color: "#94a3b8", note: t("map.legend_bike.closed.note") }
+        ]
+      end
+
+      def legend_description_for_mode
+        return t("map.legend_description_plan") if plan_page?
+
+        case @transport_mode
+        when "bus" then t("map.legend_description_bus")
+        when "ferry" then t("map.legend_description_ferry")
+        when "flight" then t("map.legend_description_flight")
+        when "bike" then t("map.legend_description_bike")
+        else t("map.legend_description")
+        end
+      end
+
       def render_legend_dialog
         render RubyUI::Dialog.new(class: "contents") do
           render RubyUI::DialogTrigger.new(class: "hidden", id: "map-legend-dialog-root") do
@@ -301,31 +346,42 @@ module Views
           render RubyUI::DialogContent.new(size: :sm, id: "map-legend") do
             render RubyUI::DialogHeader.new do
               render RubyUI::DialogTitle.new { t("map.legend") }
-              render RubyUI::DialogDescription.new do
-                if @transport_mode == "bus"
-                  t("map.legend_description_bus")
-                elsif plan_page?
-                  t("map.legend_description_plan")
-                else
-                  t("map.legend_description")
-                end
-              end
+              render RubyUI::DialogDescription.new { legend_description_for_mode }
             end
 
             div(class: "map-legend-dialog__body space-y-3") do
-              if @transport_mode == "bus"
-                render_legend_frequency
-                render_legend_section(t("map.legend_sections.bus_routes"), legend_bus_lines) { |item| render_legend_line_item(item) }
-                render_legend_section(t("map.legend_sections.bus_stops"), legend_bus_markers) { |item| render_legend_marker_item(item) }
-              else
-                render_legend_section(t("map.legend_sections.special_routes"), legend_route_lines) { |item| render_legend_line_item(item) }
-                render_legend_section(t("map.legend_sections.island_links"), legend_island_lines) { |item| render_legend_line_item(item) }
-                render_legend_section(t("map.legend_sections.transfers"), legend_transfer_lines) { |item| render_legend_line_item(item) }
-                render_legend_section(t("map.legend_sections.stations"), legend_markers) { |item| render_legend_marker_item(item) }
-              end
+              render_legend_body_for_mode
               p(class: "text-xs text-muted-foreground") { t(google_maps_api_key.present? ? "map.basemap_legend_google" : "map.basemap_legend") }
             end
           end
+        end
+      end
+
+      def render_legend_body_for_mode
+        if plan_page?
+          render_legend_section(t("map.legend_sections.special_routes"), legend_route_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.ferry_routes"), legend_ferry_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.flight_routes"), legend_flight_lines) { |item| render_legend_line_item(item) }
+          return
+        end
+
+        case @transport_mode
+        when "bus"
+          render_legend_frequency
+          render_legend_section(t("map.legend_sections.bus_routes"), legend_bus_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.bus_stops"), legend_bus_markers) { |item| render_legend_marker_item(item) }
+        when "ferry"
+          render_legend_section(t("map.legend_sections.ferry_routes"), legend_ferry_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.ferry_markers"), legend_ferry_markers) { |item| render_legend_marker_item(item) }
+        when "flight"
+          render_legend_section(t("map.legend_sections.flight_routes"), legend_flight_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.flight_markers"), legend_flight_markers) { |item| render_legend_marker_item(item) }
+        when "bike"
+          render_legend_section(t("map.legend_sections.bike_stations"), legend_bike_markers) { |item| render_legend_marker_item(item) }
+        else
+          render_legend_section(t("map.legend_sections.special_routes"), legend_route_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.transfers"), legend_transfer_lines) { |item| render_legend_line_item(item) }
+          render_legend_section(t("map.legend_sections.stations"), legend_markers) { |item| render_legend_marker_item(item) }
         end
       end
 
@@ -362,16 +418,189 @@ module Views
         ) { t("map.legend") }
       end
 
+      def render_report_problem_button(variant: :outline, size: :sm, class_name: "w-full", id: nil)
+        render RubyUI::Button.new(
+          variant: variant,
+          size: size,
+          class: class_name,
+          id: id,
+          type: :button,
+          data: { action: "click->map#openProblemReport" }
+        ) { t("map.report_problem") }
+      end
+
+      def render_problem_report_dialog
+        render RubyUI::Dialog.new(class: "contents") do
+          render RubyUI::DialogTrigger.new(class: "hidden", id: "map-problem-report-dialog-root") do
+            button(type: "button", class: "hidden") { t("map.report_problem") }
+          end
+
+          render RubyUI::DialogContent.new(size: :md, id: "map-problem-report") do
+            render RubyUI::DialogHeader.new do
+              render RubyUI::DialogTitle.new { t("problem_reports.dialog_title") }
+              render RubyUI::DialogDescription.new { t("problem_reports.dialog_description") }
+            end
+
+            form(
+              class: "space-y-3",
+              data: {
+                controller: "problem-report",
+                action: "submit->problem-report#submit",
+                problem_report_url_value: api_problem_reports_path,
+                problem_report_success_value: t("problem_reports.success"),
+                problem_report_error_value: t("problem_reports.error"),
+                problem_report_draw_none_value: t("problem_reports.draw_none"),
+                problem_report_draw_count_value: t("problem_reports.draw_count"),
+                problem_report_draw_again_value: t("problem_reports.draw_button_again"),
+                problem_report_draw_first_value: t("problem_reports.draw_button")
+              }
+            ) do
+              div(class: "space-y-1.5") do
+                label(class: "text-xs font-medium text-muted-foreground", for: "problem-report-category") { t("problem_reports.category_label") }
+                select(
+                  id: "problem-report-category",
+                  name: "category",
+                  class: "h-9 w-full rounded-md border border-border bg-background px-2 text-sm",
+                  data: { problem_report_target: "category" }
+                ) do
+                  ProblemReport::CATEGORIES.each do |key|
+                    option(value: key) { t("problem_reports.categories.#{key}") }
+                  end
+                end
+              end
+
+              div(class: "space-y-1.5") do
+                label(class: "text-xs font-medium text-muted-foreground", for: "problem-report-route") { t("problem_reports.route_label") }
+                input(
+                  id: "problem-report-route",
+                  type: "text",
+                  name: "route_label",
+                  autocomplete: "off",
+                  placeholder: t("problem_reports.route_placeholder"),
+                  class: "h-9 w-full rounded-md border border-border bg-background px-2 text-sm",
+                  data: { problem_report_target: "routeLabel" }
+                )
+                input(type: "hidden", name: "route_id", data: { problem_report_target: "routeId" })
+              end
+
+              div(class: "space-y-1.5") do
+                label(class: "text-xs font-medium text-muted-foreground", for: "problem-report-body") { t("problem_reports.body_label") }
+                textarea(
+                  id: "problem-report-body",
+                  name: "body",
+                  rows: 5,
+                  required: true,
+                  placeholder: t("problem_reports.body_placeholder"),
+                  class: "w-full rounded-md border border-border bg-background px-2 py-2 text-sm leading-relaxed",
+                  data: { problem_report_target: "body" }
+                )
+              end
+
+              div(class: "space-y-1.5", data: { problem_report_draw: "true" }) do
+                span(class: "block text-xs font-medium text-muted-foreground") { t("problem_reports.draw_label") }
+                div(class: "flex flex-wrap items-center gap-2") do
+                  button(
+                    type: "button",
+                    class: "inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm hover:bg-accent",
+                    data: {
+                      action: "click->problem-report#startDraw",
+                      problem_report_target: "drawButton"
+                    }
+                  ) { t("problem_reports.draw_button") }
+                  button(
+                    type: "button",
+                    hidden: true,
+                    class: "inline-flex h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground",
+                    data: {
+                      action: "click->problem-report#clearDraw",
+                      problem_report_target: "drawClear"
+                    }
+                  ) { t("problem_reports.draw_clear") }
+                  span(
+                    class: "text-xs text-muted-foreground",
+                    data: { problem_report_target: "drawStatus" }
+                  ) { t("problem_reports.draw_none") }
+                end
+              end
+
+              p(
+                class: "min-h-[1.25rem] text-xs",
+                hidden: true,
+                data: { problem_report_target: "status" }
+              )
+
+              div(class: "flex justify-end gap-2 pt-1") do
+                render RubyUI::Button.new(
+                  variant: :primary,
+                  size: :sm,
+                  type: :submit,
+                  data: { problem_report_target: "submit" }
+                ) { t("problem_reports.submit") }
+              end
+            end
+          end
+        end
+      end
+
+      def render_share_dialog
+        render RubyUI::Dialog.new(class: "contents") do
+          render RubyUI::DialogTrigger.new(class: "hidden", id: "map-share-dialog-root") do
+            button(type: "button", class: "hidden") { t("js.explore.share") }
+          end
+
+          render RubyUI::DialogContent.new(size: :sm, id: "map-share") do
+            render RubyUI::DialogHeader.new do
+              render RubyUI::DialogTitle.new { t("js.explore.share") }
+              render RubyUI::DialogDescription.new { t("js.explore.share_description") }
+            end
+
+            div(class: "space-y-3") do
+              div(class: "space-y-1.5") do
+                label(class: "text-xs font-medium text-muted-foreground", for: "map-share-url") { t("js.explore.share_url_label") }
+                input(
+                  id: "map-share-url",
+                  type: "text",
+                  readonly: true,
+                  autocomplete: "off",
+                  class: "h-9 w-full rounded-md border border-border bg-background px-2 text-sm",
+                  data: { share_url: true }
+                )
+              end
+              p(class: "min-h-[1.25rem] text-xs text-muted-foreground", data: { share_status: true }, aria: { live: "polite" })
+              div(class: "flex justify-end gap-2 pt-1") do
+                render RubyUI::Button.new(
+                  variant: :primary,
+                  size: :sm,
+                  type: "button",
+                  id: "map-share-copy"
+                ) { t("js.explore.share_copy") }
+              end
+            end
+          end
+        end
+      end
+
       def render_page_mode_switcher
         div(
           class: "map-page-mode",
           role: "tablist",
           aria: { label: t("map.page_modes.aria") }
         ) do
-          lookup_href = (!plan_page? && @transport_mode == "bus") ? bus_map_path : root_path
+          lookup_href = if plan_page?
+            root_path
+          else
+            case @transport_mode
+            when "bus" then bus_map_path
+            when "ferry" then ferry_map_path
+            when "flight" then flight_map_path
+            when "bike" then bike_map_path
+            else root_path
+            end
+          end
           [
             { id: "plan", label: t("map.page_modes.plan"), href: plan_map_path },
-            { id: "lookup", label: t("map.page_modes.lookup"), href: lookup_href }
+            { id: "lookup", label: t("map.page_modes.lookup"), href: lookup_href },
+            { id: "fare", label: t("map.page_modes.fare"), href: fare_path }
           ].each do |mode|
             active = mode[:id] == @page_mode
 
@@ -401,7 +630,10 @@ module Views
         ) do
           [
             { id: "rail", label: t("map.transport_modes.rail"), href: root_path },
-            { id: "bus", label: t("map.transport_modes.bus"), href: bus_map_path }
+            { id: "bus", label: t("map.transport_modes.bus"), href: bus_map_path },
+            { id: "ferry", label: t("map.transport_modes.ferry"), href: ferry_map_path },
+            { id: "flight", label: t("map.transport_modes.flight"), href: flight_map_path },
+            { id: "bike", label: t("map.transport_modes.bike"), href: bike_map_path }
           ].each do |mode|
             active = mode[:id] == @transport_mode
 
@@ -628,6 +860,14 @@ module Views
           end
         when :express
           div(class: "express-stop-marker", style: "background-color: #{item[:color]}", aria: { hidden: true })
+        when :dot
+          span(class: "map-legend-dot", style: "background-color: #{item[:color]}")
+        when :airport
+          span(class: "map-legend-airport", style: "--legend-airport-color: #{item[:color]}")
+        when :bike_scale
+          span(class: "map-legend-bike-scale", aria: { hidden: true }) do
+            span(class: "map-legend-bike-scale__bar")
+          end
         end
       end
 
@@ -646,7 +886,7 @@ module Views
           data: { map_target: "layersPanel" }
         ) do
           render RubyUI::Card.new(
-            class: "map-ui-panel pointer-events-auto flex h-full min-h-0 flex-col overflow-hidden rounded-none border-0 border-border/60 bg-background/95 shadow-none"
+            class: "map-ui-panel pointer-events-auto flex h-full min-h-0 flex-col overflow-hidden rounded-none border-0 bg-transparent shadow-none"
           ) do
             div(class: "map-ui-panel__header") do
               render_header
@@ -693,16 +933,44 @@ module Views
               end
             end
           end
-          div(class: "map-sidebar-actions grid grid-cols-3 gap-2") do
+          div(class: "map-sidebar-actions space-y-2") do
+            div(class: "grid grid-cols-3 gap-2") do
+              render RubyUI::Button.new(
+                variant: :outline,
+                size: :sm,
+                type: :button,
+                class: "w-full",
+                data: { action: "click->map#resetViewport" }
+              ) { t("map.reset_viewport") }
+              render_legend_open_button(class_name: "w-full", id: "map-legend-trigger")
+              render_basemap_select
+            end
+            div(class: "grid grid-cols-3 gap-2") do
+              render_report_problem_button(class_name: "w-full")
+              render RubyUI::Button.new(
+                variant: :outline,
+                size: :sm,
+                type: :button,
+                class: "w-full",
+                data: { tool: "share", action: "click->map#openShare" }
+              ) { t("js.explore.share") }
+              render RubyUI::Button.new(
+                variant: :outline,
+                size: :sm,
+                type: :button,
+                class: "w-full",
+                aria: { pressed: false },
+                data: { tool: "street-view", action: "click->map#toggleStreetViewPickMode" }
+              ) { t("js.explore.street_view") }
+            end
             render RubyUI::Button.new(
               variant: :outline,
               size: :sm,
               type: :button,
               class: "w-full",
-              data: { action: "click->map#resetViewport" }
-            ) { t("map.reset_viewport") }
-            render_legend_open_button(class_name: "w-full", id: "map-legend-trigger")
-            render_basemap_select
+              aria: { pressed: false },
+              data: { tool: "traffic", action: "click->map#toggleTraffic" }
+            ) { t("map.traffic.button") }
           end
         end
       end
@@ -728,21 +996,13 @@ module Views
 
       def render_lookup_controls
         div(class: "route-search-toolbar shrink-0 space-y-2 border-b border-border/60 px-3 py-3") do
-          render_layer_search
-          render_category_chips
-          render_bus_filters
-          render RubyUI::Text.new(
-            as: "p",
-            size: "1",
-            weight: "muted",
-            class: "leading-relaxed",
-            data: {
-              map_target: "searchHint",
-              rail_hint: t("map.transport_modes.rail_hint"),
-              bus_hint: t("map.transport_modes.bus_hint")
-            }
-          ) do
-            @transport_mode == "bus" ? t("map.transport_modes.bus_hint") : t("map.transport_modes.rail_hint")
+          if @transport_mode == "bike"
+            # Each page searches its own content; bikes look up stations by name.
+            render_bike_search
+          else
+            render_layer_search
+            render_category_chips
+            render_bus_filters
           end
         end
 
@@ -752,6 +1012,8 @@ module Views
       end
 
       def render_category_chips
+        return unless @transport_mode == "rail"
+
         chips = category_chips.select { |chip| category_available?(chip[:id]) }
         default_id = chips.first&.dig(:id)
 
@@ -863,29 +1125,124 @@ module Views
         when "tra" then tra_routes.any?
         when "hsr" then hsr_routes.any?
         when "sugar_railway" then sugar_routes.any?
-        when "ferry" then ferry_routes.any?
         when "other" then other_routes.any?
         else false
         end
       end
 
       def searchable_route_groups
-        groups = []
-        groups << { kind: :metro, category: "metro", system: metro_layer, metro_systems: active_metro_systems } if active_metro_systems.any?
-        groups << { kind: :routes, category: "tra", system: tra_system, routes: tra_routes } if tra_routes.any?
-        groups << { kind: :routes, category: "hsr", system: hsr_system, routes: hsr_routes } if hsr_routes.any?
-        groups << { kind: :routes, category: "sugar_railway", system: sugar_system, routes: sugar_routes } if sugar_routes.any?
-        groups << { kind: :bus, category: "bus", system: bus_system, routes: bus_routes }
-        groups << { kind: :routes, category: "ferry", system: ferry_system, routes: ferry_routes } if ferry_routes.any?
-        groups << { kind: :routes, category: "other", system: other_system, routes: other_routes } if other_routes.any?
-        groups
+        case @transport_mode
+        when "bus"
+          [ { kind: :bus, category: "bus", system: bus_system, routes: bus_routes } ]
+        when "ferry"
+          ferry_routes.any? ? [ { kind: :routes, category: "ferry", system: ferry_system, routes: ferry_routes } ] : []
+        when "flight"
+          flight_routes.any? ? [ { kind: :routes, category: "flight", system: flight_system, routes: flight_routes } ] : []
+        when "bike"
+          [ { kind: :bike, category: "bike", system: bike_system } ]
+        else
+          groups = []
+          groups << { kind: :metro, category: "metro", system: metro_layer, metro_systems: active_metro_systems } if active_metro_systems.any?
+          groups << { kind: :routes, category: "tra", system: tra_system, routes: tra_routes } if tra_routes.any?
+          groups << { kind: :routes, category: "hsr", system: hsr_system, routes: hsr_routes } if hsr_routes.any?
+          groups << { kind: :routes, category: "sugar_railway", system: sugar_system, routes: sugar_routes } if sugar_routes.any?
+          groups << { kind: :routes, category: "other", system: other_system, routes: other_routes } if other_routes.any?
+          groups
+        end
       end
 
       def render_route_search_section(group)
         return render_metro_layer_section(group) if group[:kind] == :metro
         return render_bus_layer_section(group) if group[:kind] == :bus
+        return render_bike_layer_section(group) if group[:kind] == :bike
+        return render_flight_layer_section(group) if group[:category] == "flight"
+        return render_ferry_layer_section(group) if group[:category] == "ferry"
 
         render_transit_layer_section(group)
+      end
+
+      def bike_system
+        {
+          id: "bike",
+          label: t("map.layers.bike.label"),
+          color: "#16a34a",
+          badge: :green,
+          description: t("map.layers.bike.description")
+        }
+      end
+
+      def bike_share_catalog
+        Transit::BikeShareCatalog.payload
+      end
+
+      def render_bike_search
+        div(class: "layer-search") do
+          label(for: "bike-search", class: "sr-only") { t("map.youbike.search_placeholder") }
+          input(
+            id: "bike-search",
+            type: "search",
+            autocomplete: "off",
+            placeholder: t("map.youbike.search_placeholder"),
+            class: [
+              "flex h-10 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-xs",
+              "placeholder:text-muted-foreground",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:border-ring"
+            ].join(" "),
+            data: {
+              map_target: "youbikeSearchInput",
+              action: "input->map#searchYoubikeStations"
+            }
+          )
+          ul(class: "youbike-search-results mt-1 space-y-0.5", data: { map_target: "youbikeSearchResults" })
+        end
+      end
+
+      def render_bike_layer_section(group)
+        system = group[:system]
+        div(
+          class: "route-search-section mb-3",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "bike",
+            search_text: [ system[:label], system[:description] ].compact.join(" ")
+          }
+        ) do
+          render_section_header(system)
+          p(class: "px-1 py-1.5 text-xs leading-relaxed text-muted-foreground") {
+            t("map.bike.auto_show_hint")
+          }
+          div(
+            class: "bike-sidebar-controls mt-1 px-1",
+            data: { map_target: "bikeSidebar" }
+          ) do
+            div(
+              class: "bike-display-chips",
+              role: "group",
+              aria: { label: t("map.youbike.display_aria") }
+            ) do
+              [
+                [ "rent", t("map.youbike.display_rent") ],
+                [ "docks", t("map.youbike.display_docks") ]
+              ].each do |mode, label|
+                button(
+                  type: "button",
+                  class: "bike-display-chip",
+                  aria: { pressed: mode == "rent" },
+                  data: {
+                    map_target: "youbikeDisplayChip",
+                    youbike_display: mode,
+                    action: "click->map#changeYoubikeDisplay"
+                  }
+                ) { label }
+              end
+            end
+            p(
+              class: "bike-sidebar-status",
+              data: { map_target: "youbikeStatus" },
+              aria: { live: "polite" }
+            )
+          end
+        end
       end
 
       def render_metro_layer_section(group)
@@ -935,6 +1292,218 @@ module Views
           )
           div(class: "flex flex-col gap-0.5") do
             routes.each { |route| render_route_search_row(route, system:) }
+          end
+        end
+      end
+
+      # Same fold pattern as bus city/operator groups: one collapsible per airline.
+      def render_flight_layer_section(group)
+        system = group[:system]
+        routes = group[:routes]
+
+        div(
+          class: "route-search-section mb-3",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "flight",
+            search_text: route_section_search_text(system, routes)
+          }
+        ) do
+          render_section_header(
+            system,
+            select_all: {
+              id: system[:id],
+              action: "change->map#toggleMetroSystem",
+              metro_system_param: system[:id],
+              label: t("map.select_all_system", label: system[:label])
+            }
+          )
+          flight_airline_sections(routes).each do |section|
+            render_flight_airline_fold(section, system:)
+          end
+        end
+      end
+
+      def flight_airline_sections(routes)
+        Transit::FlightScheduleCatalog::AIRLINES.filter_map do |airline_id, airline|
+          airline_routes = routes.select { |route| flight_airline_id(route) == airline_id }
+          next if airline_routes.empty?
+
+          {
+            id: airline_id,
+            label: english_locale? ? airline[:name_en] : airline[:name],
+            color: airline[:color],
+            code: airline[:code],
+            routes: airline_routes
+          }
+        end
+      end
+
+      def flight_airline_id(route)
+        route["airline_id"].presence || route["id"].to_s.split("_", 2).first
+      end
+
+      def render_flight_airline_fold(section, system:)
+        route_ids = section[:routes].map { |route| route["id"] }
+        search_parts = [
+          section[:label],
+          section[:code],
+          *section[:routes].flat_map { |route|
+            [ route["name"], route["name_en"], route["airline"], route["airline_en"], route["id"] ]
+          }
+        ]
+
+        render RubyUI::Collapsible.new(
+          open: true,
+          class: "bus-fold bus-fold--operator bus-fold--region mb-1",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "flight",
+            search_text: search_parts.compact.join(" ")
+          }
+        ) do
+          div(class: "bus-fold__header flex items-center gap-2 px-1") do
+            render RubyUI::CollapsibleTrigger.new(
+              class: "bus-fold__trigger flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md py-1.5 hover:bg-accent/50",
+              aria: { expanded: true }
+            ) do
+              span(class: "flex min-w-0 items-center gap-2") do
+                render_fold_chevron
+                span(
+                  class: "size-2.5 shrink-0 rounded-full",
+                  style: "background-color: #{section[:color]}"
+                )
+                render RubyUI::Text.new(as: "span", size: "2", class: "truncate font-medium leading-tight") {
+                  section[:label]
+                }
+              end
+            end
+            render_compact_select_all(
+              id: "flight-#{section[:id]}",
+              action: "click->map#stopCheckboxEvent change->map#toggleRouteGroup",
+              route_ids_param: route_ids.join(","),
+              label: t("map.select_all_system", label: section[:label])
+            )
+          end
+
+          render RubyUI::CollapsibleContent.new(class: "hidden overflow-visible pl-3") do
+            div(class: "flex flex-col gap-0.5") do
+              section[:routes].each { |route| render_route_search_row(route, system:) }
+            end
+          end
+        end
+      end
+
+      # Geographic service areas (澎湖／金門／…), not operators.
+      def render_ferry_layer_section(group)
+        system = group[:system]
+        routes = group[:routes]
+
+        div(
+          class: "route-search-section mb-3",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "ferry",
+            search_text: route_section_search_text(system, routes)
+          }
+        ) do
+          render_section_header(
+            system,
+            select_all: {
+              id: system[:id],
+              action: "change->map#toggleMetroSystem",
+              metro_system_param: system[:id],
+              label: t("map.select_all_system", label: system[:label])
+            }
+          )
+          ferry_region_sections(routes).each do |section|
+            render_ferry_region_fold(section, system:)
+          end
+        end
+      end
+
+      def ferry_region_sections(routes)
+        grouped = routes.group_by { |route| ferry_region_id(route) }
+        Transit::FerryScheduleCatalog::REGION_ORDER.filter_map do |region_id|
+          region_routes = grouped[region_id]
+          next if region_routes.blank?
+
+          info = Transit::FerryScheduleCatalog::REGIONS.fetch(region_id)
+          sample = region_routes.first
+          {
+            id: region_id,
+            label: english_locale? ? info[:name_en] : info[:name],
+            color: sample["color"].presence || system_color_for("ferry"),
+            routes: region_routes
+          }
+        end
+      end
+
+      def ferry_region_id(route)
+        route["region_id"].presence ||
+          Transit::FerryScheduleCatalog.region(route["id"])&.fetch(:region_id) ||
+          "other"
+      end
+
+      def system_color_for(system_id)
+        case system_id
+        when "ferry" then "#0891b2"
+        when "flight" then "#7c3aed"
+        else "#666666"
+        end
+      end
+
+      def render_ferry_region_fold(section, system:)
+        route_ids = section[:routes].map { |route| route["id"] }
+        search_parts = [
+          section[:label],
+          *section[:routes].flat_map { |route|
+            [
+              route["name"], route["name_en"],
+              route["region"], route["region_en"],
+              route["operator"], route["operator_en"],
+              route["id"]
+            ]
+          }
+        ]
+
+        render RubyUI::Collapsible.new(
+          open: true,
+          class: "bus-fold bus-fold--operator bus-fold--region mb-1",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "ferry",
+            search_text: search_parts.compact.join(" ")
+          }
+        ) do
+          div(class: "bus-fold__header flex items-center gap-2 px-1") do
+            render RubyUI::CollapsibleTrigger.new(
+              class: "bus-fold__trigger flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md py-1.5 hover:bg-accent/50",
+              aria: { expanded: true }
+            ) do
+              span(class: "flex min-w-0 items-center gap-2") do
+                render_fold_chevron
+                span(
+                  class: "size-2.5 shrink-0 rounded-full",
+                  style: "background-color: #{section[:color]}"
+                )
+                render RubyUI::Text.new(as: "span", size: "2", class: "truncate font-medium leading-tight") {
+                  section[:label]
+                }
+              end
+            end
+            render_compact_select_all(
+              id: "ferry-#{section[:id]}",
+              action: "click->map#stopCheckboxEvent change->map#toggleRouteGroup",
+              route_ids_param: route_ids.join(","),
+              label: t("map.select_all_system", label: section[:label])
+            )
+          end
+
+          render RubyUI::CollapsibleContent.new(class: "hidden overflow-visible pl-3") do
+            div(class: "flex flex-col gap-0.5") do
+              section[:routes].each { |route| render_route_search_row(route, system:) }
+            end
           end
         end
       end
@@ -1020,9 +1589,7 @@ module Views
             if city_routes.empty?
               p(class: "bus-fold__empty px-1 py-1.5 text-xs text-muted-foreground") { t("map.bus.empty") }
             else
-              bands.each do |band, band_routes|
-                render_bus_hundreds_fold("GreaterTaipei", band, band_routes)
-              end
+              render_bus_sectioned_bands("GreaterTaipei", city_routes)
             end
           end
         end
@@ -1068,9 +1635,114 @@ module Views
             elsif Geojson::BusCatalog.fold_by_operator?(city.id)
               operators.each { |operator| render_bus_operator_fold(city, operator, routes) }
             else
-              Geojson::BusCatalog.group_by_hundreds(city_routes).each do |band, band_routes|
-                render_bus_hundreds_fold(city, band, band_routes)
+              render_bus_sectioned_bands(city, city_routes)
+            end
+          end
+        end
+      end
+
+      def render_bus_sectioned_bands(city, routes)
+        Geojson::BusCatalog.group_by_sections(routes).each do |section, payload|
+          case section
+          when :metro_bus
+            render_metro_bus_fold(city, payload)
+          when nil
+            payload.each do |band, band_routes|
+              render_bus_hundreds_fold(city, band, band_routes)
+            end
+          else
+            render_bus_section_fold(city, section, payload)
+          end
+        end
+      end
+
+      def render_metro_bus_fold(city, children)
+        city_id = city.respond_to?(:id) ? city.id : city.to_s
+        label = t("map.bus.sections.metro_bus")
+        search_bands = children.flat_map do |kind, band, routes|
+          kind == :band ? [ [ band, routes ] ] : Array(routes)
+        end
+
+        render RubyUI::Collapsible.new(
+          open: false,
+          class: "bus-fold bus-fold--section mb-0.5",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "bus",
+            search_text: bus_section_fold_search_text(city_id, label, search_bands),
+            bus_city: city_id,
+            bus_section: "metro_bus"
+          }
+        ) do
+          div(class: "bus-fold__header flex items-center gap-2") do
+            render RubyUI::CollapsibleTrigger.new(
+              class: "bus-fold__trigger flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-1 hover:bg-accent/50",
+              aria: { expanded: false }
+            ) do
+              span(class: "flex min-w-0 items-center gap-2") do
+                render_fold_chevron
+                render RubyUI::Text.new(as: "span", size: "2", class: "truncate leading-tight") { label }
               end
+            end
+            render_compact_select_all(
+              id: "bus-#{city_id}-section-metro_bus",
+              action: "click->map#stopCheckboxEvent change->map#toggleRouteGroup",
+              bus_city_param: city_id,
+              bus_section_param: "metro_bus",
+              label: t("map.select_all_bus_band", label: label)
+            )
+          end
+
+          render RubyUI::CollapsibleContent.new(class: "hidden overflow-visible pl-3") do
+            children.each do |kind, band, routes|
+              if kind == :band
+                render_bus_hundreds_fold(city, band, routes)
+              elsif kind == :section
+                render_bus_section_fold(city, band, routes)
+              end
+            end
+          end
+        end
+      end
+
+      def render_bus_section_fold(city, section, nested_bands)
+        city_id = city.respond_to?(:id) ? city.id : city.to_s
+        label = t("map.bus.sections.#{section}")
+        section_key = section.to_s
+
+        render RubyUI::Collapsible.new(
+          open: false,
+          class: "bus-fold bus-fold--section mb-0.5",
+          data: {
+            map_target: "layerSearchGroup",
+            category: "bus",
+            search_text: bus_section_fold_search_text(city_id, label, nested_bands),
+            bus_city: city_id,
+            bus_section: section_key
+          }
+        ) do
+          div(class: "bus-fold__header flex items-center gap-2") do
+            render RubyUI::CollapsibleTrigger.new(
+              class: "bus-fold__trigger flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-1 hover:bg-accent/50",
+              aria: { expanded: false }
+            ) do
+              span(class: "flex min-w-0 items-center gap-2") do
+                render_fold_chevron
+                render RubyUI::Text.new(as: "span", size: "2", class: "truncate leading-tight") { label }
+              end
+            end
+            render_compact_select_all(
+              id: "bus-#{city_id}-section-#{section_key}",
+              action: "click->map#stopCheckboxEvent change->map#toggleRouteGroup",
+              bus_city_param: city_id,
+              bus_section_param: section_key,
+              label: t("map.select_all_bus_band", label: label)
+            )
+          end
+
+          render RubyUI::CollapsibleContent.new(class: "hidden overflow-visible pl-3") do
+            nested_bands.each do |band, band_routes|
+              render_bus_hundreds_fold(city, band, band_routes)
             end
           end
         end
@@ -1088,7 +1760,7 @@ module Views
           data: {
             map_target: "layerSearchGroup",
             category: "bus",
-            search_text: bus_hundreds_search_text(city_id, label, sorted_routes),
+            search_text: bus_hundreds_search_text(city_id, label, sorted_routes, band:),
             bus_city: city_id,
             bus_band: band_key
           }
@@ -1223,10 +1895,12 @@ module Views
         bus_group_param: nil,
         bus_city_param: nil,
         bus_band_param: nil,
+        bus_section_param: nil,
         bus_operator_param: nil
       )
         scoped = route_ids_param.present? || bus_group_param.present? ||
-          bus_city_param.present? || bus_band_param.present? || bus_operator_param.present?
+          bus_city_param.present? || bus_band_param.present? || bus_section_param.present? ||
+          bus_operator_param.present?
         checkbox_data = {
           map_target: scoped ? "layerCheckbox routeGroupCheckbox" : "layerCheckbox",
           action: action
@@ -1236,6 +1910,7 @@ module Views
         checkbox_data[:map_bus_group_param] = bus_group_param if bus_group_param.present?
         checkbox_data[:map_bus_city_param] = bus_city_param if bus_city_param.present?
         checkbox_data[:map_bus_band_param] = bus_band_param if bus_band_param.present?
+        checkbox_data[:map_bus_section_param] = bus_section_param if bus_section_param.present?
         checkbox_data[:map_bus_operator_param] = bus_operator_param if bus_operator_param.present?
 
         label(class: "inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground") do
@@ -1308,6 +1983,8 @@ module Views
         ]
       end
 
+      # Collapsible like bus/flight folds: chevron + line thumbnail (parallel
+      # branches) in the header, routes indented below.
       def render_metro_route_group(group, system:)
         route_ids = group[:routes].map { |route| route["id"] }
         search_parts = [
@@ -1315,7 +1992,8 @@ module Views
           *group[:routes].flat_map { |route| [ route["name"], route["name_en"], route["id"] ] }
         ]
 
-        div(
+        render RubyUI::Collapsible.new(
+          open: true,
           class: "route-search-group mb-0.5",
           data: {
             map_target: "layerSearchGroup",
@@ -1324,13 +2002,18 @@ module Views
           }
         ) do
           div(class: "route-search-group__header mb-0.5 flex items-center justify-between gap-2 px-1 py-1") do
-            span(class: "flex min-w-0 items-center gap-2") do
-              span(
-                class: "size-2.5 shrink-0 rounded-full",
-                style: "background-color: #{group[:color]}"
-              )
-              render RubyUI::Text.new(as: "span", size: "2", class: "truncate font-medium leading-tight") do
-                group[:label]
+            render RubyUI::CollapsibleTrigger.new(
+              class: "bus-fold__trigger flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-md py-1 hover:bg-accent/50",
+              aria: { expanded: true }
+            ) do
+              span(class: "flex min-w-0 items-center gap-2") do
+                render_fold_chevron
+                span(class: "rail-group-thumb shrink-0", aria: { hidden: true }) do
+                  render_legend_parallel_lines([ group[:color], group[:color] ])
+                end
+                render RubyUI::Text.new(as: "span", size: "2", class: "truncate font-medium leading-tight") do
+                  group[:label]
+                end
               end
             end
             render_compact_select_all(
@@ -1341,8 +2024,10 @@ module Views
             )
           end
 
-          div(class: "flex flex-col gap-0.5 pl-3") do
-            group[:routes].each { |route| render_route_search_row(route, system:) }
+          render RubyUI::CollapsibleContent.new(class: "hidden overflow-visible pl-3") do
+            div(class: "flex flex-col gap-0.5") do
+              group[:routes].each { |route| render_route_search_row(route, system:) }
+            end
           end
         end
       end
@@ -1378,7 +2063,15 @@ module Views
             }
           )
 
-          div(class: "route-search-item__link flex min-w-0 flex-1 items-start gap-2 text-left text-foreground") do
+          button(
+            type: "button",
+            class: "route-search-item__link flex min-w-0 flex-1 items-start gap-2 text-left text-foreground",
+            aria: { label: t("map.route_details", name: display_name) },
+            data: {
+              action: "click->map#selectRoute",
+              map_route_id_param: route["id"]
+            }
+          ) do
             span(
               class: "mt-1.5 size-2.5 shrink-0 rounded-full",
               style: route_swatch_style(route),
@@ -1386,13 +2079,6 @@ module Views
             )
             span(class: "min-w-0 flex-1") do
               span(class: "flex min-w-0 items-center gap-2 overflow-hidden") do
-                span(class: "shrink-0 text-sm font-medium leading-tight") { display_name }
-                if (termini = bus_termini_label(route)).present?
-                  span(class: "route-termini min-w-0 truncate", title: termini) { termini }
-                end
-                if (ref = localized_route_ref(route)).present?
-                  span(class: "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground") { ref }
-                end
                 note_badges = []
                 if (off_days = Array(route["off_days"])).any?
                   note_badges << t("js.bus.off_days.#{off_days.uniq.sort.join('_')}")
@@ -1400,12 +2086,39 @@ module Views
                 if (service_note = I18n.locale.to_s.start_with?("en") ? route["service_note_en"] : route["service_note"]).present?
                   note_badges << service_note
                 end
-                if note_badges.any?
-                  span(class: "route-notes-marquee min-w-0", data: { controller: "route-notes-marquee" }) do
+                termini = bus_termini_label(route)
+                ref = localized_route_ref(route)
+
+                if route["city_id"].present?
+                  # Bus: number + termini + notes share one marquee (no mid-name truncate).
+                  span(class: "route-notes-marquee min-w-0 flex-1", data: { controller: "route-notes-marquee" }) do
                     span(class: "route-notes-marquee__track", data: { route_notes_marquee_target: "track" }) do
                       span(class: "route-notes-marquee__group", data: { route_notes_marquee_target: "group" }) do
+                        span(class: "shrink-0 text-sm font-medium leading-tight") { display_name }
+                        if termini.present?
+                          span(class: "route-termini shrink-0", title: termini) { termini }
+                        end
+                        if ref.present?
+                          span(class: "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground") { ref }
+                        end
                         note_badges.each do |label|
                           span(class: "route-off-days-badge shrink-0") { label }
+                        end
+                      end
+                    end
+                  end
+                else
+                  span(class: "shrink-0 text-sm font-medium leading-tight") { display_name }
+                  if ref.present?
+                    span(class: "shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground") { ref }
+                  end
+                  if note_badges.any?
+                    span(class: "route-notes-marquee min-w-0", data: { controller: "route-notes-marquee" }) do
+                      span(class: "route-notes-marquee__track", data: { route_notes_marquee_target: "track" }) do
+                        span(class: "route-notes-marquee__group", data: { route_notes_marquee_target: "group" }) do
+                          note_badges.each do |label|
+                            span(class: "route-off-days-badge shrink-0") { label }
+                          end
                         end
                       end
                     end
@@ -1419,13 +2132,6 @@ module Views
               end
             end
           end
-
-          a(
-            href: route_path(route["id"]),
-            class: "route-search-item__open shrink-0 pt-0.5 text-xs text-muted-foreground no-underline hover:text-foreground",
-            data: { turbo_frame: "_top" },
-            aria: { label: t("map.open_route_map_for", name: display_name) }
-          ) { t("map.open_route_map") }
         end
       end
 
@@ -1435,6 +2141,7 @@ module Views
         when "hsr" then "hsr"
         when "sugar_railway" then "sugar_railway"
         when "ferry" then "ferry"
+        when "flight" then "flight"
         when "bus" then "bus"
         when "other" then "other"
         else "metro"
@@ -1515,6 +2222,10 @@ module Views
         @routes_manifest.fetch("ferry", [])
       end
 
+      def flight_routes
+        @routes_manifest.fetch("flight", [])
+      end
+
       def bus_routes
         @routes_manifest.fetch("bus", [])
       end
@@ -1542,7 +2253,8 @@ module Views
           t("map.bus.cities.Taipei"),
           t("map.bus.cities.NewTaipei"),
           "Taipei",
-          "NewTaipei"
+          "NewTaipei",
+          *bus_section_labels_for(bands)
         ]
         Array(bands).each do |band, _band_routes|
           texts << bus_hundreds_band_label(band)
@@ -1551,18 +2263,22 @@ module Views
       end
 
       def bus_city_search_text(city, operators, routes)
-        band_labels = if Geojson::BusCatalog.fold_by_hundreds?(city.id)
-          Geojson::BusCatalog.group_by_hundreds(routes).map { |band, _routes| bus_hundreds_band_label(band) }
-        else
-          []
-        end
+        bands = Geojson::BusCatalog.fold_by_hundreds?(city.id) ? Geojson::BusCatalog.group_by_hundreds(routes) : []
+        band_labels = bands.map { |band, _routes| bus_hundreds_band_label(band) }
 
         [
           t("map.bus.cities.#{city.id}"),
           city.id,
+          *bus_section_labels_for(bands),
           *band_labels,
           *operators.flat_map { |operator| [ operator["name"], operator["name_en"], operator["id"] ] }
         ].compact.join(" ")
+      end
+
+      def bus_section_labels_for(bands)
+        Array(bands).filter_map { |band, _routes| Geojson::BusCatalog.band_section(band) }
+          .uniq
+          .map { |section| t("map.bus.sections.#{section}") }
       end
 
       def bus_hundreds_band_label(band)
@@ -1571,17 +2287,42 @@ module Views
         t("map.bus.bands.#{band}")
       end
 
-      def bus_hundreds_search_text(city, label, _routes)
-        city_id = city.respond_to?(:id) ? city.id : city.to_s
+      def bus_section_fold_search_text(city_id, label, nested_bands)
         city_label = if city_id == "GreaterTaipei"
           t("map.bus.regions.greater_taipei")
         else
           t("map.bus.cities.#{city_id}")
         end
 
+        nested_labels = Array(nested_bands).flat_map do |band, _routes|
+          [
+            bus_hundreds_band_label(band),
+            (nested = Geojson::BusCatalog.band_nested_section(band)) && t("map.bus.sections.#{nested}")
+          ]
+        end
+
         [
           city_label,
           city_id,
+          label,
+          *nested_labels
+        ].compact.join(" ")
+      end
+
+      def bus_hundreds_search_text(city, label, _routes, band: nil)
+        city_id = city.respond_to?(:id) ? city.id : city.to_s
+        city_label = if city_id == "GreaterTaipei"
+          t("map.bus.regions.greater_taipei")
+        else
+          t("map.bus.cities.#{city_id}")
+        end
+        section = band && Geojson::BusCatalog.band_section(band)
+        section_label = section && t("map.bus.sections.#{section}")
+
+        [
+          city_label,
+          city_id,
+          section_label,
           label,
           label.to_s.tr("–", "-")
         ].compact.join(" ")
@@ -1629,6 +2370,23 @@ module Views
         ].join(" ")
       end
 
+      def traffic_labels
+        %i[title smooth busy heavy jam closed speed minutes updated source loading unavailable roads_missing roads_paused roads_error zoom_hint].index_with do |key|
+          t("map.traffic.#{key}")
+        end
+      end
+
+      def youbike_labels
+        %i[
+          toggle button zoom_in count truncated stale error open closed rent return
+          geofence ordinary ebike bikes docks capacity capacity_docks unavailable
+          yb2 electric display_aria display_rent display_docks updated formerly
+          search_placeholder search_loading search_no_results search_error
+        ].index_with do |key|
+          t("map.youbike.#{key}")
+        end
+      end
+
       def itinerary_labels
         {
           picking: t("map.itinerary.picking"),
@@ -1637,6 +2395,8 @@ module Views
           failed: t("map.itinerary.failed"),
           working: t("map.itinerary.working"),
           walk: t("map.itinerary.walk"),
+          bike_pickup: t("map.itinerary.bike_pickup"),
+          bike_drop: t("map.itinerary.bike_drop"),
           minutes: t("map.itinerary.minutes"),
           transfers: t("map.itinerary.transfers"),
           no_transfer: t("map.itinerary.no_transfer"),
@@ -1651,6 +2411,18 @@ module Views
           stage_covered: t("map.itinerary.stage_covered"),
           list_sep: t("map.list_sep"),
           details: t("map.itinerary.details"),
+          fare: t("map.itinerary.fare"),
+          fare_total: t("map.itinerary.fare_total"),
+          fare_free: t("map.itinerary.fare_free"),
+          fare_adult: t("map.itinerary.fare_adult"),
+          fare_currency: t("map.itinerary.fare_currency"),
+          fare_estimate: t("map.itinerary.fare_estimate"),
+          fare_totals: t("map.itinerary.fare_totals"),
+          fare_discount_note: t("map.itinerary.fare_discount_note"),
+          fare_passenger: %w[adult student child senior disabled].index_with { |key| t("map.itinerary.fare_passenger.#{key}") },
+          fare_unavailable: t("map.itinerary.fare_unavailable"),
+          fare_taxi: t("map.itinerary.fare_taxi"),
+          fare_taxi_note: t("map.itinerary.fare_taxi_note"),
           arrive: t("map.itinerary.arrive"),
           segment_arrive: t("map.itinerary.segment_arrive"),
           segment_go: t("map.itinerary.segment_go"),
@@ -1664,10 +2436,32 @@ module Views
             alternate: t("map.itinerary.profiles.alternate"),
             coach: t("map.itinerary.profiles.coach"),
             mix: t("map.itinerary.profiles.mix"),
-            walk: t("map.itinerary.profiles.walk")
+            bike: t("map.itinerary.profiles.bike"),
+            walk: t("map.itinerary.profiles.walk"),
+            shuttle: t("map.itinerary.profiles.shuttle")
           },
           origin: t("map.itinerary.origin"),
-          destination: t("map.itinerary.destination")
+          destination: t("map.itinerary.destination"),
+          origin_placeholder: t("map.itinerary.origin_placeholder"),
+          destination_placeholder: t("map.itinerary.destination_placeholder"),
+          via_placeholder: t("map.itinerary.via_placeholder"),
+          via_label: t("map.itinerary.via_label", n: "%{n}"),
+          searching: t("map.itinerary.searching"),
+          searching_landmarks: t("map.itinerary.searching_landmarks"),
+          no_places: t("map.itinerary.no_places"),
+          pick_from_list: t("map.itinerary.pick_from_list"),
+          via_limit: t("map.itinerary.via_limit"),
+          max_vias: Transit::Itinerary::TripPlanner::MAX_VIAS,
+          trip_leg: t("map.itinerary.trip_leg"),
+          trip_total: t("map.itinerary.trip_total"),
+          trip_total_no_stay: t("map.itinerary.trip_total_no_stay"),
+          trip_stay: t("map.itinerary.trip_stay"),
+          trip_failed: t("map.itinerary.trip_failed"),
+          trip_working: t("map.itinerary.trip_working"),
+          refining: t("map.itinerary.refining"),
+          motion_sickness_badge: t("map.itinerary.motion_sickness_badge"),
+          motion_sickness_note: t("map.itinerary.motion_sickness_note"),
+          hours_minutes: t("map.itinerary.hours_minutes")
         }
       end
 
@@ -1675,36 +2469,7 @@ module Views
         depart = Time.zone.now.change(sec: 0)
 
         form(class: "itinerary-planner__form", data: { action: "submit->map#planItinerary" }) do
-          label(for: "itinerary-origin", class: "itinerary-planner__label") { t("map.itinerary.origin") }
-          div(class: "relative") do
-            input(
-              id: "itinerary-origin",
-              type: "text",
-              autocomplete: "off",
-              placeholder: t("map.itinerary.origin_placeholder"),
-              class: "itinerary-planner__input",
-              data: {
-                map_target: "itineraryOrigin",
-                action: "input->map#suggestItineraryPlace focus->map#suggestItineraryPlace"
-              }
-            )
-            ul(class: "itinerary-suggest hidden", data: { map_target: "itineraryOriginList" })
-          end
-          label(for: "itinerary-destination", class: "itinerary-planner__label") { t("map.itinerary.destination") }
-          div(class: "relative") do
-            input(
-              id: "itinerary-destination",
-              type: "text",
-              autocomplete: "off",
-              placeholder: t("map.itinerary.destination_placeholder"),
-              class: "itinerary-planner__input",
-              data: {
-                map_target: "itineraryDestination",
-                action: "input->map#suggestItineraryPlace focus->map#suggestItineraryPlace"
-              }
-            )
-            ul(class: "itinerary-suggest hidden", data: { map_target: "itineraryDestinationList" })
-          end
+          render_itinerary_stops
           label(for: "itinerary-depart", class: "itinerary-planner__label") { t("map.itinerary.depart") }
           input(
             id: "itinerary-depart",
@@ -1713,17 +2478,143 @@ module Views
             class: "itinerary-planner__input",
             data: { map_target: "itineraryDepart" }
           )
+          render_itinerary_modes
           div(class: "itinerary-planner__actions") do
-            button(type: "submit", class: "itinerary-planner__plan") { t("map.itinerary.plan") }
+            button(type: "submit", class: "itinerary-planner__plan", disabled: true, data: { map_target: "itineraryPlanButton" }) { t("map.itinerary.plan") }
             button(type: "button", class: "itinerary-planner__minor", data: { action: "click->map#locateItineraryOrigin" }) { t("map.itinerary.locate") }
           end
-          div(class: "itinerary-planner__actions") do
-            button(type: "button", class: "itinerary-planner__minor", data: { itinerary_pick: "origin", action: "click->map#pickItineraryPoint" }) { t("map.itinerary.pick_origin") }
-            button(type: "button", class: "itinerary-planner__minor", data: { itinerary_pick: "destination", action: "click->map#pickItineraryPoint" }) { t("map.itinerary.pick_destination") }
-          end
           p(class: "itinerary-planner__status", data: { map_target: "itineraryStatus" }, aria: { live: "polite" })
+          ol(class: "itinerary-trip hidden", data: { map_target: "itineraryTrip" })
           ol(class: "itinerary-results", data: { map_target: "itineraryResults" })
         end
+      end
+
+      # Origin, vias and destination share one row layout; drag the handle to reorder.
+      def render_itinerary_stops
+        div(class: "itinerary-stops", data: { map_target: "itineraryStops" }) do
+          render_itinerary_stop_row(kind: "origin")
+          render_itinerary_stop_row(kind: "destination")
+        end
+        div(class: "itinerary-stops__add") do
+          button(
+            type: "button",
+            class: "itinerary-planner__minor",
+            data: { map_target: "itineraryViaAdd", action: "click->map#addItineraryVia" }
+          ) { "＋ #{t('map.itinerary.via_add')}" }
+        end
+        p(class: "itinerary-modes__hint") { t("map.itinerary.via_hint") }
+        template(data: { map_target: "itineraryViaTemplate" }) do
+          render_itinerary_stop_row(kind: "via", index: 1)
+        end
+      end
+
+      def render_itinerary_stop_row(kind:, index: nil)
+        label_text = case kind
+        when "origin" then t("map.itinerary.origin")
+        when "destination" then t("map.itinerary.destination")
+        else t("map.itinerary.via_label", n: index || 1)
+        end
+        placeholder = case kind
+        when "origin" then t("map.itinerary.origin_placeholder")
+        when "destination" then t("map.itinerary.destination_placeholder")
+        else t("map.itinerary.via_placeholder")
+        end
+
+        div(
+          class: "itinerary-stop",
+          data: { role: "stop", kind: kind }
+        ) do
+          div(
+            class: "itinerary-stop__handle",
+            role: "button",
+            tabindex: "0",
+            aria: { label: t("map.itinerary.stop_handle") },
+            data: {
+              role: "stop-handle",
+              action: "pointerdown->map#startItineraryStopDrag"
+            }
+          ) do
+            span(aria: { hidden: true })
+            span(aria: { hidden: true })
+            span(aria: { hidden: true })
+          end
+          div(class: "itinerary-stop__main") do
+            div(class: "itinerary-stop__heading") do
+              label(
+                class: "itinerary-planner__label",
+                data: { role: "stop-label", format: t("map.itinerary.via_label", n: "%{n}") }
+              ) { label_text }
+              label(class: "itinerary-stop__stay", data: { role: "stop-stay-wrap" }, hidden: kind != "via") do
+                span { t("map.itinerary.via_stay") }
+                input(
+                  type: "number", min: 0, max: Transit::Itinerary::TripPlanner::MAX_STAY_MINUTES, step: 5,
+                  value: Transit::Itinerary::TripPlanner::DEFAULT_STAY_MINUTES,
+                  inputmode: "numeric", class: "itinerary-planner__input itinerary-stop__minutes",
+                  data: { role: "stop-stay" }
+                )
+                span { t("map.itinerary.via_stay_unit") }
+              end
+            end
+            div(class: "itinerary-stop__fields") do
+              div(class: "itinerary-stop__input relative") do
+                input(
+                  type: "text",
+                  autocomplete: "off",
+                  placeholder: placeholder,
+                  class: "itinerary-planner__input",
+                  data: {
+                    role: "stop-place",
+                    action: "input->map#suggestItineraryPlace focus->map#suggestItineraryPlace keydown.down->map#focusItinerarySuggest"
+                  }
+                )
+                ul(class: "itinerary-suggest hidden", data: { role: "stop-suggest" })
+              end
+              button(
+                type: "button",
+                class: "itinerary-planner__minor itinerary-stop__pick",
+                data: { action: "click->map#pickItineraryStop" }
+              ) { t("map.itinerary.via_pick") }
+              button(
+                type: "button",
+                class: "itinerary-planner__minor itinerary-stop__remove",
+                hidden: kind != "via",
+                data: { role: "stop-remove", action: "click->map#removeItineraryVia" }
+              ) { t("map.itinerary.via_remove") }
+            end
+          end
+        end
+      end
+
+      # Preferred transport modes: only checked ones are used by the router.
+      # Taxi / shuttle is a separate opt-in (default off).
+      def render_itinerary_modes
+        fieldset(class: "itinerary-modes") do
+          legend(class: "itinerary-planner__label") { t("map.itinerary.modes_label") }
+          div(class: "mode-chips") do
+            Transit::Itinerary::Router::MODES.each do |mode|
+              label(class: "mode-chip") do
+                input(
+                  type: "checkbox", value: mode, checked: true, class: "sr-only",
+                  data: { map_target: "itineraryMode", action: "change->map#changeItineraryMode" }
+                )
+                span { t("map.itinerary.kinds.#{mode}") }
+              end
+            end
+          end
+          p(class: "itinerary-modes__hint") { t("map.itinerary.modes_hint") }
+          label(class: "mode-chip itinerary-modes__taxi") do
+            input(
+              type: "checkbox", checked: false, class: "sr-only",
+              data: { map_target: "itineraryAllowTaxi", action: "change->map#changeItineraryAllowTaxi" }
+            )
+            span { t("map.itinerary.allow_taxi") }
+          end
+          p(class: "itinerary-modes__hint") { t("map.itinerary.allow_taxi_hint") }
+        end
+      end
+
+      def layer_search_placeholder(mode)
+        t("map.search_placeholder_#{mode}", default: t("map.search_placeholder"))
       end
 
       def render_layer_search
@@ -1736,10 +2627,10 @@ module Views
             input(
               type: "search",
               id: "layer-search",
-              placeholder: @transport_mode == "bus" ? t("map.search_placeholder_bus") : t("map.search_placeholder"),
+              placeholder: layer_search_placeholder(@transport_mode),
               autocomplete: "off",
-              role: "combobox",
-              aria: { autocomplete: "list", controls: "stop-search-list", expanded: false },
+              role: (@transport_mode == "bus" ? "combobox" : "searchbox"),
+              aria: (@transport_mode == "bus" ? { autocomplete: "list", controls: "stop-search-list", expanded: false } : {}),
               class: [
                 "flex h-10 w-full rounded-lg border border-border bg-background py-2 pl-9 pr-9 text-sm shadow-xs",
                 "placeholder:text-muted-foreground",
@@ -1747,9 +2638,11 @@ module Views
               ].join(" "),
               data: {
                 map_target: "layerSearchInput",
-                rail_placeholder: t("map.search_placeholder"),
-                bus_placeholder: t("map.search_placeholder_bus"),
-                action: "input->map#filterLayers search->map#filterLayers keydown.esc->map#clearLayerSearch keydown.down->map#focusStopSearch"
+                rail_placeholder: layer_search_placeholder("rail"),
+                bus_placeholder: layer_search_placeholder("bus"),
+                ferry_placeholder: layer_search_placeholder("ferry"),
+                flight_placeholder: layer_search_placeholder("flight"),
+                action: "compositionend->map#filterLayers input->map#filterLayers search->map#filterLayers keydown.esc->map#clearLayerSearch keydown.down->map#focusStopSearch"
               }
             )
             button(
@@ -1762,25 +2655,30 @@ module Views
               }
             ) { t("map.clear") }
           end
-          div(
-            id: "stop-search",
-            class: "stop-search hidden",
-            hidden: true,
-            data: { map_target: "stopSearch" }
-          ) do
-            p(class: "stop-search__label") { t("map.stop_search.heading") }
-            ul(
-              id: "stop-search-list",
-              class: "stop-search__list",
-              role: "listbox",
-              aria: { label: t("map.stop_search.heading") },
-              data: { map_target: "stopSearchList" }
-            )
-          end
+          render_bus_stop_search if @transport_mode == "bus"
           p(
             class: "hidden px-2 text-xs text-muted-foreground",
             data: { map_target: "layerSearchEmpty" }
           ) { t("map.no_results") }
+        end
+      end
+
+      # Bus stops + places only make sense on the bus page.
+      def render_bus_stop_search
+        div(
+          id: "stop-search",
+          class: "stop-search hidden",
+          hidden: true,
+          data: { map_target: "stopSearch" }
+        ) do
+          p(class: "stop-search__label") { t("map.stop_search.heading") }
+          ul(
+            id: "stop-search-list",
+            class: "stop-search__list",
+            role: "listbox",
+            aria: { label: t("map.stop_search.heading") },
+            data: { map_target: "stopSearchList" }
+          )
         end
       end
 
@@ -1812,8 +2710,25 @@ module Views
           frequency_city: route["city_id"]
         }
         data[:frequency_color_2] = route["color_2"] if route["color_2"].present?
-        data[:frequency_trips] = route["daily_trips"] if route["daily_trips"].present?
+        trips = frequency_trips_for(route)
+        data[:frequency_trips] = trips if trips.present?
+        data[:frequency_holiday_trips] = route["holiday_trips"] if route["holiday_trips"].present?
+        data[:frequency_weekday_trips] = route["daily_trips"] if route["daily_trips"].present?
         data
+      end
+
+      def frequency_trips_for(route)
+        if bus_frequency_holiday_today? && route["holiday_trips"].present?
+          route["holiday_trips"]
+        else
+          route["daily_trips"]
+        end
+      end
+
+      def bus_frequency_holiday_today?(date = Time.zone.today)
+        Transit::TaiwanHolidayCalendar.new.day_off?(date)
+      rescue StandardError
+        date.saturday? || date.sunday?
       end
 
       def metro_system_search_text(system)
@@ -1893,85 +2808,6 @@ module Views
         ) do |s|
           s.path(d: "M18 6 6 18")
           s.path(d: "m6 6 12 12")
-        end
-      end
-
-      def render_map_icon
-        svg(
-          xmlns: "http://www.w3.org/2000/svg",
-          viewbox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          stroke_width: "2",
-          stroke_linecap: "round",
-          stroke_linejoin: "round",
-          class: "size-5 text-primary"
-        ) do |s|
-          s.path(d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z")
-          s.path(d: "M15 5.764v15")
-          s.path(d: "M9 3.236v15")
-        end
-      end
-
-      def render_theme_toggle
-        button(
-          type: "button",
-          class: "theme-toggle inline-flex shrink-0 items-center rounded-lg border border-border bg-muted/50 p-0.5",
-          aria: { label: t("map.theme_toggle") },
-          data: {
-            controller: "ruby-ui--theme-toggle",
-            action: "click->ruby-ui--theme-toggle#toggle"
-          }
-        ) do
-          span(
-            class: "theme-toggle-button",
-            aria: { hidden: true },
-            data: { ruby_ui__theme_toggle_target: "lightButton" }
-          ) { render_sun_icon }
-
-          span(
-            class: "theme-toggle-button hidden",
-            aria: { hidden: true },
-            data: { ruby_ui__theme_toggle_target: "darkButton" }
-          ) { render_moon_icon }
-        end
-      end
-
-      def render_sun_icon
-        svg(
-          xmlns: "http://www.w3.org/2000/svg",
-          viewbox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          stroke_width: "2",
-          stroke_linecap: "round",
-          stroke_linejoin: "round",
-          class: "size-4"
-        ) do |s|
-          s.circle(cx: "12", cy: "12", r: "4")
-          s.path(d: "M12 2v2")
-          s.path(d: "M12 20v2")
-          s.path(d: "m4.93 4.93 1.41 1.41")
-          s.path(d: "m17.66 17.66 1.41 1.41")
-          s.path(d: "M2 12h2")
-          s.path(d: "M20 12h2")
-          s.path(d: "m6.34 17.66-1.41 1.41")
-          s.path(d: "m19.07 4.93-1.41 1.41")
-        end
-      end
-
-      def render_moon_icon
-        svg(
-          xmlns: "http://www.w3.org/2000/svg",
-          viewbox: "0 0 24 24",
-          fill: "none",
-          stroke: "currentColor",
-          stroke_width: "2",
-          stroke_linecap: "round",
-          stroke_linejoin: "round",
-          class: "size-4"
-        ) do |s|
-          s.path(d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z")
         end
       end
     end

@@ -22,8 +22,7 @@ export default class extends Controller {
     "expandButton",
     "details",
     "vehicleCount",
-    "badge",
-    "periodButton"
+    "badge"
   ]
 
   connect() {
@@ -51,7 +50,6 @@ export default class extends Controller {
     this.syncLabels()
     this.syncSlider()
     this.syncDateInput()
-    this.syncPeriodButtons()
     this.emitTime({ immediate: true })
     // Map may connect after us — re-emit once controllers settle.
     this._bootEmitTimer = setTimeout(() => this.emitTime({ immediate: true }), 400)
@@ -276,7 +274,6 @@ export default class extends Controller {
       milliseconds: 0
     })
     this.syncLabels()
-    this.syncPeriodButtons()
     // Scrubbing must move vehicles with the clock (even when not playing).
     this.emitTime({ immediate: true })
   }
@@ -299,23 +296,6 @@ export default class extends Controller {
     this.syncLabels()
     this.syncSlider()
     this.syncDateInput()
-    this.syncPeriodButtons()
-    this.emitTime({ immediate: true })
-  }
-
-  pickPeriod(event) {
-    const minutes = Number.parseInt(event.currentTarget.dataset.minutes || "0", 10)
-    if (!Number.isFinite(minutes)) return
-
-    this.at = this.setTaipeiClock(this.at, {
-      hours: Math.floor(minutes / 60) % 24,
-      minutes: minutes % 60,
-      seconds: 0,
-      milliseconds: 0
-    })
-    this.syncLabels()
-    this.syncSlider()
-    this.syncPeriodButtons()
     this.emitTime({ immediate: true })
   }
 
@@ -324,7 +304,6 @@ export default class extends Controller {
     this.syncLabels()
     this.syncSlider()
     this.syncDateInput()
-    this.syncPeriodButtons()
     this.emitTime({ immediate: true })
   }
 
@@ -336,7 +315,6 @@ export default class extends Controller {
     this.syncLabels()
     this.syncSlider()
     this.syncDateInput()
-    this.syncPeriodButtons()
     this.emitTime({ immediate: true })
   }
 
@@ -347,7 +325,6 @@ export default class extends Controller {
     this.at = new Date(this.at.getTime() + delta * 24 * 60 * 60 * 1000)
     this.syncLabels()
     this.syncDateInput()
-    this.syncPeriodButtons()
     this.emitTime({ immediate: true })
   }
 
@@ -400,7 +377,6 @@ export default class extends Controller {
       this.syncLabels()
       this.syncSlider()
       this.syncDateInput()
-      this.syncPeriodButtons()
 
       // Emit often enough for map/API sync, but not every paint.
       if (!this._lastEmitTs || ts - this._lastEmitTs >= 50) {
@@ -473,7 +449,6 @@ export default class extends Controller {
       this.timeLabelTarget.textContent = this.formatTime(this.at)
     }
     this.syncDateInput()
-    this.syncPeriodButtons()
   }
 
   syncDateInput() {
@@ -484,20 +459,6 @@ export default class extends Controller {
     const month = String(parts.month + 1).padStart(2, "0")
     const day = String(parts.day).padStart(2, "0")
     this.dateInputTarget.value = `${parts.year}-${month}-${day}`
-  }
-
-  syncPeriodButtons() {
-    if (!this.hasPeriodButtonTarget) return
-
-    const parts = this.taipeiParts(this.at)
-    const minutes = parts.hours * 60 + parts.minutes
-    this.periodButtonTargets.forEach((button) => {
-      const from = Number.parseInt(button.dataset.from || "0", 10)
-      const until = Number.parseInt(button.dataset.until || "0", 10)
-      const active = Number.isFinite(from) && Number.isFinite(until) && minutes >= from && minutes < until
-      button.classList.toggle("time-scrubber__btn--active", active)
-      button.setAttribute("aria-pressed", active ? "true" : "false")
-    })
   }
 
   syncSlider() {

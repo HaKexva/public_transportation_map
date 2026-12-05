@@ -46,7 +46,26 @@ module Geojson
               coordinates: [ 121.5259209, 25.08770498 ]
             }
           ]
-        )
+        ),
+        # eBus: 返程往劍潭僅平日 05:45／06:20、假日 05:50／06:30 停陽明戲院.
+        "小18" => {
+          days: "daily",
+          windows: [ %w[06:31 24:00] ],
+          directions: [ 1 ],
+          stops: [ "陽明戲院" ],
+          note: "平日返程僅 05:45、06:20 停陽明戲院；假日返程僅 05:50、06:30 停陽明戲院",
+          note_en: "Inbound to Jiantan: Yangming Theater only on weekday 05:45/06:20 and holiday 05:50/06:30 trips",
+          ensure_stops: [
+            {
+              direction: 1,
+              before: "捷運劍潭站(中山)",
+              name: "陽明戲院",
+              name_en: "Yangming Theater",
+              ref: "TPE57643",
+              coordinates: [ 121.5259209, 25.08770498 ]
+            }
+          ]
+        }
       },
       "NewTaipei" => {
         "823" => {

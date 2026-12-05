@@ -548,13 +548,16 @@ module Transit
           }
         end
 
+        # Placed at the passenger terminal, not the aerodrome centre, so the
+        # walk to/from the airport follows real footpaths.
         def flight_stop(airport)
+          terminal = FlightScheduleCatalog.terminal(airport)
           {
-            key: format("flight:%.4f:%.4f", airport[:lat].to_f, airport[:lon].to_f),
+            key: format("flight:%.4f:%.4f", terminal[:lat].to_f, terminal[:lon].to_f),
             name: airport[:name],
             name_en: airport[:name_en],
-            lat: airport[:lat].to_f,
-            lon: airport[:lon].to_f,
+            lat: terminal[:lat].to_f,
+            lon: terminal[:lon].to_f,
             kind: "flight",
             aliases: []
           }
@@ -570,6 +573,8 @@ module Transit
 
             grouped[direction][trip[:calendar].to_s] << times
           end
+          color = FlightScheduleCatalog.airline(entry[:airline])&.fetch(:color, nil) ||
+            FlightScheduleCatalog::COLOR
           grouped.map do |direction, services|
             stops = direction == "reverse" ? stop_defs.reverse : stop_defs
             {
@@ -577,8 +582,8 @@ module Transit
               name: entry[:name] || slug,
               name_en: entry[:name_en],
               mode: "flight",
-              color: FlightScheduleCatalog::COLOR,
-              geojson: nil,
+              color: color,
+              geojson: "/geojson/flight/#{slug}.geojson",
               stops: stops,
               services: services.transform_values { |times| { trips: times, headways: [] } }
             }
@@ -866,9 +871,11 @@ module Transit
         end
 
         FERRY_HUB_METERS = 1_500
-        # Domestic airports are often several km from TRA/HSR (台東豐年、小港).
-        FLIGHT_HUB_METERS = 6_000
-        FLIGHT_HUB_CAP_MINUTES = 45
+        # Stops are matched against the passenger terminal (not the airfield
+        # centre), so only a station you could really walk to counts; farther
+        # rail stations are reached by the airport bus stops beside the terminal.
+        FLIGHT_HUB_METERS = 1_500
+        FLIGHT_HUB_CAP_MINUTES = 25
         ISLAND_TERMINAL_PAIR_METERS = 12_000
         ISLAND_TERMINAL_PAIR_MINUTES = 25
 

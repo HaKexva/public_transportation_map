@@ -482,7 +482,10 @@ module Geojson
       end
       properties["detour_hours"] = hours.join("-") if hours.present?
       properties["campus_span"] = span if span.present?
-      properties.delete("daily_trips") unless keep_trips
+      unless keep_trips
+        properties.delete("daily_trips")
+        properties.delete("holiday_trips")
+      end
       data["features"].each do |feature|
         next unless feature["properties"]
 

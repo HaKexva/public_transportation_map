@@ -17,6 +17,12 @@ class Transit::ItineraryCompilerTest < ActiveSupport::TestCase
     end
 
     refute Transit::FerryScheduleCatalog.scheduled?("not_a_ferry")
+
+    Transit::FerryScheduleCatalog::ROUTES.each_key do |slug|
+      region = Transit::FerryScheduleCatalog.region(slug)
+      assert region, slug
+      assert_includes Transit::FerryScheduleCatalog::REGION_ORDER, region[:region_id], slug
+    end
   end
 
   test "builds timetable, headway, bus groups, ferry, and transfer links" do

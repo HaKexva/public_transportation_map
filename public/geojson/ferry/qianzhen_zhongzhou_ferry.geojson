@@ -1,0 +1,172 @@
+{
+  "type": "FeatureCollection",
+  "name": "渡輪前鎮－中洲渡輪",
+  "properties": {
+    "source": "Track geometry from OpenStreetMap ways 206354993. © OpenStreetMap contributors, ODbL.",
+    "network": "渡輪",
+    "ref": "QZ",
+    "osm_relations": [],
+    "osm_ways": [
+      206354993
+    ],
+    "operator": "高雄市輪船公司",
+    "operator_en": "Kaohsiung City Shipping Co."
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "route",
+        "ref": "QZ",
+        "name": "前鎮－中洲渡輪",
+        "name_en": "Cianjhen–Jhongzhou Ferry",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.3066,
+            22.5873
+          ],
+          [
+            120.3057358,
+            22.5867772
+          ],
+          [
+            120.3053397,
+            22.5866107
+          ],
+          [
+            120.3032869,
+            22.5859909
+          ],
+          [
+            120.3026493,
+            22.5857321
+          ],
+          [
+            120.3020698,
+            22.5854586
+          ],
+          [
+            120.3010837,
+            22.584993
+          ],
+          [
+            120.3002853,
+            22.5844572
+          ],
+          [
+            120.2999455,
+            22.5842199
+          ],
+          [
+            120.2995274,
+            22.5838392
+          ],
+          [
+            120.299297,
+            22.5834975
+          ],
+          [
+            120.2991453,
+            22.5831658
+          ],
+          [
+            120.2990799,
+            22.5826878
+          ],
+          [
+            120.2991229,
+            22.5822158
+          ],
+          [
+            120.2992734,
+            22.5816508
+          ],
+          [
+            120.2996176,
+            22.5805722
+          ],
+          [
+            120.2998663,
+            22.5796154
+          ],
+          [
+            120.3000061,
+            22.5788001
+          ],
+          [
+            120.3000133,
+            22.5780262
+          ],
+          [
+            120.2999733,
+            22.5775437
+          ],
+          [
+            120.2999062,
+            22.5770748
+          ],
+          [
+            120.2997956,
+            22.576658
+          ],
+          [
+            120.2996773,
+            22.5763998
+          ],
+          [
+            120.2995191,
+            22.5761747
+          ],
+          [
+            120.2994082,
+            22.5760346
+          ],
+          [
+            120.299,
+            22.5757
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "station",
+        "ref": "QZ01",
+        "name": "前鎮輪渡站",
+        "name_en": "Cianjhen Ferry Terminal",
+        "line": "前鎮－中洲渡輪",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.3066,
+          22.5873
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "station",
+        "ref": "QZ02",
+        "name": "中洲輪渡站",
+        "name_en": "Jhongzhou Ferry Terminal",
+        "line": "前鎮－中洲渡輪",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.299,
+          22.5757
+        ]
+      }
+    }
+  ]
+}

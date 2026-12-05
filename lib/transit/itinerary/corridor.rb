@@ -500,12 +500,19 @@ module Transit
             "color" => leg["color"],
             "geometry" => leg["geometry"],
             "minutes" => leg["minutes"],
+            "path_meters" => leg["path_meters"],
+            "street_profile" => leg["street_profile"],
+            "street_names" => leg["street_names"],
+            "fare" => leg["fare"],
             "train_number" => leg["train_number"],
             "route_id" => leg["route_id"],
             "stops" => leg["stops"],
             "departures" => leg["departures"],
             "headway_minutes" => leg["headway_minutes"],
-            "departures_omitted" => leg["departures_omitted"]
+            "departures_omitted" => leg["departures_omitted"],
+            "bikes_at_pickup" => leg["bikes_at_pickup"],
+            "docks_at_drop" => leg["docks_at_drop"],
+            "snapshot_at" => leg["snapshot_at"]
           }.compact
         end
       end

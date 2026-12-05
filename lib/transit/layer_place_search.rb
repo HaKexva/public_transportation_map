@@ -1,18 +1,20 @@
 # frozen_string_literal: true
 
 module Transit
-  # Sidebar layer search: bus poles plus optional Google landmarks.
+  # Sidebar layer search: bus poles plus non-stop places — Google landmarks
+  # with a Maps key, otherwise OSM places (see Itinerary::OsmPlaceSearch).
   class LayerPlaceSearch
     PLACE_LIMIT = 5
     DUPLICATE_METERS = 40.0
     EARTH_RADIUS_M = 6_371_000.0
 
-    def initialize(query:, city_id: nil, bus_root: nil, geocoder: nil, configured: nil)
+    def initialize(query:, city_id: nil, bus_root: nil, geocoder: nil, configured: nil, osm_searcher: nil)
       @query = query.to_s
       @city_id = city_id
       @bus_root = bus_root
       @geocoder = geocoder || Transit::Itinerary::Geocoder.method(:search)
       @configured = configured.nil? ? GoogleMaps.configured? : configured
+      @osm_searcher = osm_searcher
     end
 
     def call
@@ -23,12 +25,23 @@ module Transit
     private
 
     def places_for(stops)
-      return [] unless @configured
       return [] unless BusStopSearch.ready?(BusStopSearch.normalize(@query))
 
-      @geocoder.call(@query, limit: PLACE_LIMIT).filter_map { |hit| serialize_place(hit, stops) }
+      hits = @configured ? Array(@geocoder.call(@query, limit: PLACE_LIMIT)) : osm_hits
+      places = hits.filter_map { |hit| serialize_place(hit, stops) }
+      return places if places.any? || !@configured
+
+      osm_hits.filter_map { |hit| serialize_place(hit, stops) }
     rescue StandardError
       []
+    end
+
+    # Real OSM search only outside tests; tests inject osm_searcher.
+    def osm_hits
+      searcher = @osm_searcher || (Rails.env.test? ? nil : Transit::Itinerary::OsmPlaceSearch.method(:search))
+      return [] unless searcher
+
+      Array(searcher.call(@query, limit: PLACE_LIMIT))
     end
 
     def serialize_place(hit, stops)

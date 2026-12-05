@@ -8,10 +8,11 @@ module Geojson
 
     # TDX city codes for /v2/Bus/*/City/{City}. Intercity (公路客運) uses
     # /v2/Bus/*/InterCity instead of a city path.
+    # Order: 北北基桃竹竹苗中彰投雲嘉嘉南高屏宜花東澎金馬 (+ 公路客運).
     CITIES = [
-      City.new(id: "Keelung", tdx_city: "Keelung", kind: :city),
       City.new(id: "Taipei", tdx_city: "Taipei", kind: :city),
       City.new(id: "NewTaipei", tdx_city: "NewTaipei", kind: :city),
+      City.new(id: "Keelung", tdx_city: "Keelung", kind: :city),
       City.new(id: "Taoyuan", tdx_city: "Taoyuan", kind: :city),
       City.new(id: "Hsinchu", tdx_city: "Hsinchu", kind: :city),
       City.new(id: "HsinchuCounty", tdx_city: "HsinchuCounty", kind: :city),
@@ -53,6 +54,48 @@ module Geojson
       "15" => "中園大竹幹線",
       "16" => "大龍竹幹線"
     }.freeze
+
+    # Named New Taipei community buses that sit with F（新北市新巴士）but lack an F code.
+    F_SERIES_NAMED = %w[
+      吉林線
+      直潭里線
+      貢寮區學生專車
+      塗潭平日線
+      塗潭假日線
+      福連線
+      龍崗線
+    ].freeze
+
+    # 新北市跨區幹線公車 (and published variants: 區 / 綠野香坡 / 海科館 / 直達…).
+    # Dual-listed under 一般公車 → 新北市幹線公車; primary band stays hundreds / color.
+    NEW_TAIPEI_TRUNK_BASES = %w[
+      57 99 264 624 637 656 667 704 705 706 788 791 795
+      813 819 849 857 860 862 880 923 936 981 982
+      橘5 藍15 紅22 藍22 藍38
+    ].freeze
+
+    # Taipei metro-bus (幹線) former route numbers — shown as （原XXX路）in the sidebar.
+    TAIPEI_TRUNK_FORMER = {
+      "敦化幹線" => "285",
+      "復興幹線" => "74",
+      "承德幹線" => "266",
+      "中山幹線" => "220",
+      "重慶幹線" => "601",
+      "松江新生幹線" => "642",
+      "內湖幹線" => "287",
+      "羅斯福路幹線" => "236",
+      "基隆路幹線" => "650",
+      "北環幹線" => "620",
+      "東環幹線" => "綠16",
+      "南環幹線" => "綠1",
+      "仁愛幹線" => "263",
+      "民生幹線" => "518",
+      "和平幹線" => "15",
+      "忠孝幹線" => "232副",
+      "信義幹線" => "588",
+      "南京幹線" => "棕9",
+      "民權幹線" => "紅32"
+    }.freeze
     TAOYUAN_TRUNK_NAME_EXCEPTIONS = %w[13A].freeze
     # 501–506 only. 5010 and the rest of the 5xxx coaches stay in 1000+.
     TAOYUAN_TOURIST = /\A50[1-6](?!\d)/
@@ -76,28 +119,49 @@ module Geojson
       :loop_line,
       :taoyuan_free,
       :taoyuan_xingfu,
-      :color_hong,
-      :color_lan,
-      :color_lu,
+      # BR → R → G → O → BL → LB (metro line codes), then remaining feeders.
       :color_zong,
+      :color_hong,
+      :color_lu,
       :color_ju,
+      :color_lan,
+      :sanying,
       :color_huang,
-      :xiao,
-      :ankeng,
+      :s,
+      :k,
+      :pilot,
       :f_series,
-      :neike,
-      :taipei_tourist,
-      :nangang_soft,
+      :nh,
+      :taipei_tourist, # includes 活動專車 (event shuttles)
+      :nk,
       :commuter,
       :trunk,
+      :new_taipei_trunk,
       :civic_minibus,
       :maokong,
       :beishi,
       :huaien,
       :named_line,
+      :express,
       :leapfrog,
       OTHER_BAND
     ].freeze
+
+    # Parent folds: 一般公車 / 捷運、輕軌公車 / 小公車・F・市民小巴 / 專車.
+    # Taipei and New Taipei feeders (including 新北捷運 黃線/環狀, 三鶯, 安坑)
+    # are direct children of metro_bus — no separate Taipei / New Taipei split.
+    BAND_SECTION_ORDER = %i[regular metro_bus minibus specialty].freeze
+    METRO_BUS_ALL_BANDS = %i[
+      color_zong color_hong color_lu color_ju color_lan sanying color_huang k pilot
+    ].freeze
+    MINIBUS_SECTION_BANDS = %i[s f_series civic_minibus].freeze
+    SPECIALTY_SECTION_BANDS = %i[commuter nh nk].freeze
+    NESTED_SECTIONS = {}.freeze
+    SECTION_BANDS = {
+      metro_bus: METRO_BUS_ALL_BANDS,
+      minibus: MINIBUS_SECTION_BANDS,
+      specialty: SPECIALTY_SECTION_BANDS
+    }.freeze
 
     module_function
 
@@ -200,39 +264,129 @@ module Geojson
 
       return :loop_line if city_id.to_s == "Taoyuan" && text.match?(TAOYUAN_LOOP)
 
+      # Before color prefixes so 藍海2線先導公車 is not folded into 藍線接駁.
+      return :pilot if text.include?("先導")
+
       unless city_id.to_s == "Taoyuan" && text.match?(TAOYUAN_COLOR_LINE)
         COLOR_PREFIX_BANDS.each do |prefix, band|
           return band if text.start_with?(prefix)
         end
       end
 
-      return :xiao if text.match?(/\A小\d/)
-      return :ankeng if text.start_with?("安坑")
-      return :f_series if text.match?(/\AF\d/i)
-      return :nangang_soft if text.include?("南軟")
-      return :neike if text.include?("內科快線") || text.include?("內科通勤")
-      return :taipei_tourist if text.match?(/臺?北觀光巴士/)
-      return :commuter if text.match?(/\A通勤/) || text.include?("雙園巴士")
+      return :s if text.match?(/\A小\d/)
+      return :k if text.start_with?("安坑")
+      return :sanying if text.start_with?("三鶯")
+      # F652…, 幸福巴士F652延伸線, and named New Taipei community buses without an F code.
+      return :f_series if text.match?(/(?<![A-Za-z])F\d/i) || f_series_named?(text)
+      return :nk if text.include?("南軟")
+      return :nh if text.include?("內科快線") || text.include?("內科通勤") || text.include?("雙園巴士")
+      return :taipei_tourist if tourist_name_route?(text)
+      # 通勤11… stay here; 606通勤 / 907通勤 stay in 6xx/9xx as primary and dual-list.
+      return :commuter if text.include?("通勤") && !commuter_numbered_route?(text)
       return :civic_minibus if text.include?("市民小巴")
       return :trunk if text.include?("幹線")
       return :taoyuan_trunk if city_id.to_s == "Taoyuan" && taoyuan_trunk_route?(text)
       return :taoyuan_tourist if city_id.to_s == "Taoyuan" && text.match?(TAOYUAN_TOURIST)
       return :taoyuan_free if city_id.to_s == "Taoyuan" && text.match?(/\AL/i)
       return :taoyuan_xingfu if city_id.to_s == "Taoyuan" && text.match?(/\AT/i)
-      return :maokong if text.include?("貓空")
-      return :beishi if text.start_with?("北士科")
-      return :huaien if text.include?("懷恩")
-      return :leapfrog if text.include?("跳蛙")
-      # Named “xx線” (吉林線、大樹線、三鶯2線(原812)…); OD labels like 三峽-內科 stay elsewhere.
-      # Numbered expresses that keep a trailing 線 in the TDX name (982直達新埔線)
+      return OTHER_BAND if text.include?("貓空")
+      # 北士科1 and its BS1 alias share 其他 with the other odds and ends.
+      return OTHER_BAND if text.start_with?("北士科") || text.match?(/\ABS1\z/i)
+      return OTHER_BAND if text.include?("懷恩")
+      return OTHER_BAND if text.start_with?("兒樂")
+      return OTHER_BAND if text.include?("安芯")
+      return OTHER_BAND if text.start_with?("新北市政府-三重")
+      # 活動專車 shares the 觀光巴士、活動專車 fold with sightseeing buses.
+      return :taipei_tourist if event_name_route?(text)
+      # 景美-榮總(快) etc. — before OD leapfrog so the dash does not swallow them.
+      return :express if express_name_route?(text)
+      return :leapfrog if text.include?("跳蛙") && !leapfrog_numbered_route?(text)
+      # Pure-text OD (三重-內科 / 湯泉-十四張-大坪林 / 淡水-國道1號-南港車站) → 跳蛙公車.
+      return :leapfrog if od_place_label?(text)
+      # Named “xx線” (大樹線…); numbered expresses with a trailing 線 (982直達新埔線)
       # stay with their hundreds band, not 地區線.
       stripped = text.sub(/（[^）]*）|\([^)]*\)\z/, "")
       return :named_line if stripped.match?(/線\z/) && !stripped.match?(/\A\d/)
-      # Place-to-place leapfrog refs (汐止-台北101) may embed digits that are not route numbers.
-      return :leapfrog if od_place_label?(text)
       return OTHER_BAND if route_number(text).nil?
 
       hundreds_band(text)
+    end
+
+    def f_series_named?(ref)
+      text = ref.to_s.sub(/（[^）]*）|\([^)]*\)\z/, "").strip
+      F_SERIES_NAMED.include?(text)
+    end
+
+    def tourist_name_route?(ref)
+      ref.to_s.match?(/臺?北觀光巴士/)
+    end
+
+    def tourist_numbered_route?(ref)
+      text = ref.to_s.strip
+      text.match?(/\A115(?:平日)?\z/) || text.match?(/\A177/) || text.include?("瑞芳觀光")
+    end
+
+    def event_name_route?(ref)
+      ref.to_s.start_with?("新九號停車場")
+    end
+
+    def event_numbered_route?(ref)
+      ref.to_s.include?("花季專車")
+    end
+
+    def leapfrog_numbered_route?(ref)
+      ref.to_s.match?(/\A\d+.*跳蛙/)
+    end
+
+    # 景美-榮總(快) — named OD with （快）/ (快); not 內科快線.
+    def express_name_route?(ref)
+      text = ref.to_s.strip
+      return false if text.include?("內科快線")
+      return true if text.match?(/[（(]快[)）]/)
+
+      text.include?("快") && od_place_label?(text)
+    end
+
+    # 232快 / 605快 — primary stays 2xx/6xx; dual-listed under 快速公車.
+    def express_numbered_route?(ref)
+      text = ref.to_s.strip
+      return false if text.include?("內科")
+
+      text.match?(/\A\d+.*快/)
+    end
+
+    # 606通勤 / 907通勤 — primary stays 6xx/9xx; dual-listed under 通勤公車.
+    def commuter_numbered_route?(ref)
+      ref.to_s.match?(/\A\d+.*通勤/)
+    end
+
+    # Most refs have one band; numbered tourist / event / 跳蛙 / 通勤 / 快 routes are dual-listed.
+    def browse_bands(ref, city_id: nil)
+      primary = browse_band(ref, city_id:)
+      bands = [ primary ]
+      bands << :taipei_tourist if tourist_numbered_route?(ref) && primary != :taipei_tourist
+      bands << :taipei_tourist if event_numbered_route?(ref) && primary != :taipei_tourist
+      bands << :express if express_numbered_route?(ref) && primary != :express
+      bands << :leapfrog if leapfrog_numbered_route?(ref) && primary != :leapfrog
+      bands << :commuter if commuter_numbered_route?(ref) && primary != :commuter
+      if new_taipei_trunk_route?(ref, city_id:) && primary != :new_taipei_trunk
+        bands << :new_taipei_trunk
+      end
+      bands
+    end
+
+    # 57 / 624綠野香坡 / 791繞貢寮 / 橘5… — New Taipei cross-district trunk set.
+    def new_taipei_trunk_route?(ref, city_id: nil)
+      if city_id.present? && !%w[NewTaipei Taipei].include?(city_id.to_s)
+        return false
+      end
+
+      text = ref.to_s.sub(/（[^）]*）|\([^)]*\)\z/, "").strip
+      return false if text.empty?
+
+      NEW_TAIPEI_TRUNK_BASES.any? do |base|
+        text == base || text.match?(/\A#{Regexp.escape(base)}(?!\d)/)
+      end
     end
 
     def taoyuan_trunk_route?(ref)
@@ -258,8 +412,25 @@ module Geojson
       { "names" => TAOYUAN_TRUNK_NAMES, "exceptions" => TAOYUAN_TRUNK_NAME_EXCEPTIONS }
     end
 
-    # OD labels use hyphens between places; numbered/letter-coded refs keep hundreds bands
-    # (716(台灣好行-…), T517梅山-旗山, F123-0640).
+    def taipei_trunk_former(ref)
+      text = ref.to_s.sub(/（[^）]*）|\([^)]*\)\z/, "").strip
+      TAIPEI_TRUNK_FORMER[text]
+    end
+
+    # Sidebar note: 原266路 / 原232副 / 原綠16 (ATIS-style).
+    def taipei_trunk_former_note(ref)
+      former = taipei_trunk_former(ref)
+      return nil if former.blank?
+
+      former.match?(/\A\d+\z/) ? "原#{former}路" : "原#{former}"
+    end
+
+    def taipei_trunk_former_payload
+      { "former" => TAIPEI_TRUNK_FORMER }
+    end
+
+    # Pure-text place OD: XXXX-XXXX(-XXXX). Numbered/letter-coded refs keep their bands
+    # (716(台灣好行-…), F123-0640).
     def od_place_label?(ref)
       text = ref.to_s.strip
       return false unless text.match?(/[-－—]/)
@@ -285,20 +456,25 @@ module Geojson
       taoyuan_xingfu: "taoyuan-xingfu",
       metro_feeder: "metro-feeder",
       loop_line: "loop",
-      color_hong: "hong",
-      color_lan: "lan",
-      color_lu: "lu",
-      color_zong: "zong",
-      color_ju: "ju",
+      color_hong: "r",
+      color_lan: "bl",
+      color_lu: "g",
+      color_zong: "br",
+      color_ju: "o",
       color_huang: "huang",
-      xiao: "xiao",
-      ankeng: "ankeng",
+      s: "s",
+      k: "k",
+      sanying: "sanying",
+      pilot: "pilot",
       f_series: "f",
-      neike: "neike",
+      nh: "nh",
       taipei_tourist: "taipei-tourist",
-      nangang_soft: "nangang-soft",
+      event: "event",
+      nk: "nk",
       commuter: "commuter",
       trunk: "trunk",
+      new_taipei_trunk: "new-taipei-trunk",
+      express: "express",
       civic_minibus: "civic-minibus",
       maokong: "maokong",
       beishi: "beishi",
@@ -308,24 +484,42 @@ module Geojson
       OTHER_BAND => "other"
     }.freeze
 
-    # Pre-ASCII folder names still found in older checkouts / caches.
+    # Pre-ASCII / pre-metro-code folder names still found in older checkouts.
     LEGACY_BAND_DIRS = {
       "R, T" => "r-t",
-      "紅" => "hong",
-      "藍" => "lan",
-      "綠" => "lu",
-      "棕" => "zong",
-      "橘" => "ju",
+      "紅" => "r",
+      "藍" => "bl",
+      "綠" => "g",
+      "棕" => "br",
+      "橘" => "o",
+      "r" => "r",
+      "bl" => "bl",
+      "g" => "g",
+      "br" => "br",
+      "o" => "o",
       "黃" => "huang",
-      "小" => "xiao",
-      "安坑" => "ankeng",
+      "小" => "s",
+      "xiao" => "s",
+      "安坑" => "k",
+      "ankeng" => "k",
+      "三鶯" => "sanying",
+      "先導" => "pilot",
+      "先導公車" => "pilot",
       "F" => "f",
-      "內科通勤" => "neike",
-      "內科快線" => "neike",
-      "內科" => "neike",
+      "內科通勤" => "nh",
+      "內科快線" => "nh",
+      "內科" => "nh",
+      "neike" => "nh",
+      "neike-commuter" => "nh-commuter",
+      "neike-express" => "nh-express",
+      "nh-commuter" => "nh-commuter",
+      "nh-express" => "nh-express",
       "臺北觀光巴士" => "taipei-tourist",
       "台北觀光巴士" => "taipei-tourist",
-      "南軟" => "nangang-soft",
+      "南軟" => "nk",
+      "nangang-soft" => "nk",
+      "nangang_soft" => "nk",
+      "nanruan" => "nk",
       "通勤" => "commuter",
       "幹線" => "trunk",
       "市民小巴" => "civic-minibus",
@@ -386,9 +580,101 @@ module Geojson
     end
 
     def group_by_hundreds(routes)
-      Array(routes)
-        .group_by { |route| browse_band(route["ref"], city_id: route["city_id"]) }
-        .sort_by { |band, _routes| browse_band_sort_key(band) }
+      grouped = Hash.new { |hash, key| hash[key] = [] }
+
+      Array(routes).each do |route|
+        browse_bands(route["ref"], city_id: route["city_id"]).each do |band|
+          grouped[band] << route
+        end
+      end
+
+      grouped.sort_by { |band, _routes| browse_band_sort_key(band) }
+    end
+
+    def band_section(band)
+      return :regular if band.is_a?(Integer) || band == :trunk || band == :new_taipei_trunk
+
+      SECTION_BANDS.each do |section, bands|
+        return section if bands.include?(band)
+      end
+      nil
+    end
+
+    def band_nested_section(band)
+      NESTED_SECTIONS.each do |section, bands|
+        return section if bands.include?(band)
+      end
+      nil
+    end
+
+    def section_bands(section)
+      case section.to_sym
+      when :regular then nil
+      when :metro_bus then METRO_BUS_ALL_BANDS
+      when :minibus then MINIBUS_SECTION_BANDS
+      when :specialty then SPECIALTY_SECTION_BANDS
+      else
+        SECTION_BANDS[section.to_sym] || NESTED_SECTIONS[section.to_sym]
+      end
+    end
+
+    # Metro-bus children: flat [:band, band, routes] entries in band order.
+    # Taipei and New Taipei (including 新北捷運 feeders) sit side by side —
+    # there is no separate New Taipei sub-fold.
+    def metro_bus_children(by_band)
+      METRO_BUS_ALL_BANDS.filter_map do |band|
+        [ :band, band, by_band[band] ] if by_band.key?(band)
+      end
+    end
+
+    # [[section_or_nil, payload], …] — payload is [[band, routes], …] or metro_bus_children.
+    def group_by_sections(routes)
+      bands = group_by_hundreds(routes)
+      by_band = bands.to_h
+      result = []
+
+      prefix = bands.select do |band, _routes|
+        !band.is_a?(Integer) && band_section(band).nil? && browse_band_sort_key(band).first.zero?
+      end
+      prefix.each { |band, band_routes| result << [ nil, [ [ band, band_routes ] ] ] }
+
+      numeric = bands.select { |band, _routes| band.is_a?(Integer) }
+      regular = numeric.dup
+      regular << [ :trunk, by_band[:trunk] ] if by_band.key?(:trunk)
+      regular << [ :new_taipei_trunk, by_band[:new_taipei_trunk] ] if by_band.key?(:new_taipei_trunk)
+      result << [ :regular, regular ] if regular.any?
+
+      BAND_SECTION_ORDER.each do |section|
+        next if section == :regular
+
+        if section == :metro_bus
+          children = metro_bus_children(by_band)
+          result << [ :metro_bus, children ] if children.any?
+          next
+        end
+
+        nested = Array(SECTION_BANDS[section]).filter_map do |band|
+          next unless by_band.key?(band)
+
+          [ band, by_band[band] ]
+        end
+        result << [ section, nested ] if nested.any?
+      end
+
+      sectioned = {}
+      prefix.each { |band, _routes| sectioned[band] = true }
+      numeric.each { |band, _routes| sectioned[band] = true }
+      sectioned[:trunk] = true if by_band.key?(:trunk)
+      sectioned[:new_taipei_trunk] = true if by_band.key?(:new_taipei_trunk)
+      SECTION_BANDS.each_value { |list| list.each { |band| sectioned[band] = true } }
+
+      bands.each do |band, band_routes|
+        next if sectioned[band]
+
+        result << [ nil, [ [ band, band_routes ] ] ]
+      end
+
+      result
     end
 
     # Digest used by BusTimedDetours / 經三總 importer splits for the campus path.

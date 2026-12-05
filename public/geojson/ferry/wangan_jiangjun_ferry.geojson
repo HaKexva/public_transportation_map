@@ -1,0 +1,116 @@
+{
+  "type": "FeatureCollection",
+  "name": "渡輪望安－將軍渡輪",
+  "properties": {
+    "source": "Track geometry from OpenStreetMap ways 727519275. © OpenStreetMap contributors, ODbL.",
+    "network": "渡輪",
+    "ref": "WJ",
+    "osm_relations": [],
+    "osm_ways": [
+      727519275
+    ],
+    "operator": "望安鄉公所",
+    "operator_en": "Wangan Township Office"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "route",
+        "ref": "WJ",
+        "name": "望安－將軍渡輪",
+        "name_en": "Wangan–Jiangjun Ferry",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            119.5083,
+            23.3619
+          ],
+          [
+            119.5088117,
+            23.36126
+          ],
+          [
+            119.509202,
+            23.3611908
+          ],
+          [
+            119.5096917,
+            23.3611046
+          ],
+          [
+            119.5101316,
+            23.3610172
+          ],
+          [
+            119.5104703,
+            23.3609706
+          ],
+          [
+            119.5109457,
+            23.3609619
+          ],
+          [
+            119.511445,
+            23.3609375
+          ],
+          [
+            119.5122234,
+            23.360985
+          ],
+          [
+            119.5190095,
+            23.3623635
+          ],
+          [
+            119.519605,
+            23.3624767
+          ],
+          [
+            119.5204555,
+            23.362638
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "station",
+        "ref": "WJ01",
+        "name": "潭門漁港",
+        "name_en": "Tanmen Harbor",
+        "line": "望安－將軍渡輪",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          119.5083,
+          23.3619
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "station",
+        "ref": "WJ02",
+        "name": "將軍南漁港",
+        "name_en": "Jiangjun South Harbor",
+        "line": "望安－將軍渡輪",
+        "color": "#0891b2"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          119.5205,
+          23.3628
+        ]
+      }
+    }
+  ]
+}

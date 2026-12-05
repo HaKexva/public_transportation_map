@@ -4,11 +4,12 @@ require "test_helper"
 
 class GeojsonBusOperatorColorsTest < ActiveSupport::TestCase
   test "maps known Taipei operators to brand colors" do
-    assert_equal "#7CB342", Geojson::BusOperatorColors.for_route(name: "大都會客運")
+    assert_equal "#558B2F", Geojson::BusOperatorColors.for_route(name: "大都會客運")
     assert_equal "#F97316", Geojson::BusOperatorColors.for_route(name: "首都客運")
     assert_equal "#F97316", Geojson::BusOperatorColors.for_route(name: "臺北客運")
     assert_equal "#EAB308", Geojson::BusOperatorColors.for_route(name: "大南汽車")
     assert_equal "#16A34A", Geojson::BusOperatorColors.for_route(name: "三重客運")
+    assert_equal "#6D28D9", Geojson::BusOperatorColors.for_route(name: "欣欣客運")
   end
 
   test "maps zhongxing group operators to the same red" do
@@ -33,7 +34,7 @@ class GeojsonBusOperatorColorsTest < ActiveSupport::TestCase
   end
 
   test "a joint route keeps a second color only when the brands differ" do
-    assert_equal "#7CB342", Geojson::BusOperatorColors.second_color("首都客運", "大都會客運")
+    assert_equal "#558B2F", Geojson::BusOperatorColors.second_color("首都客運", "大都會客運")
     assert_equal "#F97316", Geojson::BusOperatorColors.second_color("大都會客運", "首都客運")
     assert_nil Geojson::BusOperatorColors.second_color("中興巴士", "光華巴士")
     assert_nil Geojson::BusOperatorColors.second_color("臺北客運", "首都客運")

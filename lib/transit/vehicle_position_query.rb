@@ -61,11 +61,51 @@ module Transit
     attr_reader :live_meta
 
     def call
-      return [] if @route_ids.empty? || @datasets.blank?
+      return [] if @route_ids.empty?
 
-      # Never cache final positions — progress must change every second while playing.
-      # Heavy board extracts are cached separately inside compute.
-      compute_vehicles(service_date_for(@at))
+      vehicles = []
+      if @datasets.present?
+        # Never cache final positions — progress must change every second while playing.
+        # Heavy board extracts are cached separately inside compute.
+        vehicles = compute_vehicles(service_date_for(@at))
+      else
+        @live_meta = { applied: false, tra: false, metro: false, gps: false }
+      end
+
+      bus_query = Transit::BusLivePositionQuery.new(at: @at, route_ids: @route_ids)
+      bus_vehicles = bus_query.call
+      if bus_vehicles.any?
+        vehicles = vehicles.concat(bus_vehicles)
+        @live_meta = (@live_meta || {}).merge(bus_query.meta) { |_key, left, right| left || right }
+        @live_meta[:applied] = true
+        @live_meta[:gps] = true
+      elsif bus_query.meta[:stale]
+        @live_meta = (@live_meta || {}).merge(stale: true)
+      end
+
+      flight_query = Transit::FlightLivePositionQuery.new(at: @at, route_ids: @route_ids)
+      flight_vehicles = flight_query.call
+      if flight_vehicles.any?
+        vehicles = vehicles.concat(flight_vehicles)
+        @live_meta = (@live_meta || {}).merge(flight_query.meta) { |_key, left, right| left || right }
+        @live_meta[:applied] = true
+        @live_meta[:gps] = true
+      elsif flight_query.meta[:stale]
+        @live_meta = (@live_meta || {}).merge(stale: true)
+      end
+
+      ferry_query = Transit::FerryLivePositionQuery.new(at: @at, route_ids: @route_ids)
+      ferry_vehicles = ferry_query.call
+      if ferry_vehicles.any?
+        vehicles = vehicles.concat(ferry_vehicles)
+        @live_meta = (@live_meta || {}).merge(ferry_query.meta) { |_key, left, right| left || right }
+        @live_meta[:applied] = true
+        @live_meta[:gps] = true
+      elsif ferry_query.meta[:stale]
+        @live_meta = (@live_meta || {}).merge(stale: true)
+      end
+
+      vehicles
     end
 
     def ordered_route_stations(route, direction)

@@ -74,6 +74,73 @@ class Geojson::RoutesManifestWriterTest < ActiveSupport::TestCase
     assert_equal "南天母廣場", termini["destination"]
   end
 
+  test "棕7 termini override shows 新店 not 新店站" do
+    data = {
+      "properties" => {
+        "id" => "new_taipei_br7",
+        "departure" => "新店站",
+        "destination" => "捷運市政府站"
+      },
+      "features" => [
+        station("新店站", "Xindian Station", 0),
+        station("捷運市政府站", "MRT Taipei City Hall Sta.", 0)
+      ]
+    }
+
+    termini = Geojson::RoutesManifestWriter.termini_for(data)
+    assert_equal "新店", termini["departure"]
+    assert_equal "Xindian", termini["departure_en"]
+    assert_equal "捷運市政府站", termini["destination"]
+  end
+
+  test "小1 termini override shows 內溝 not 奇頭" do
+    data = {
+      "properties" => {
+        "id" => "taipei_s1",
+        "departure" => "中華科技大學(正門)",
+        "destination" => "奇頭"
+      },
+      "features" => [
+        station("中華科技大學(正門)", "China U. of Science & Technology (Main Entrance)", 0),
+        station("奇頭", "Qitou", 0)
+      ]
+    }
+
+    termini = Geojson::RoutesManifestWriter.termini_for(data)
+    assert_equal "中華科技大學(正門)", termini["departure"]
+    assert_equal "內溝", termini["destination"]
+    assert_equal "Neigou", termini["destination_en"]
+  end
+
+  test "泰山站(泰山路) termini display as 泰山" do
+    data = {
+      "properties" => { "id" => "new_taipei_838" },
+      "features" => [
+        station("泰山站(泰山路)", "Taishan  Sta.(Taishan Rd.)", 0),
+        station("捷運關渡站", "MRT Guandu Sta.", 0)
+      ]
+    }
+
+    termini = Geojson::RoutesManifestWriter.termini_for(data)
+    assert_equal "泰山", termini["departure"]
+    assert_equal "Taishan", termini["departure_en"]
+    assert_equal "捷運關渡站", termini["destination"]
+  end
+
+  test "泰山站一(泰山路) termini display as 泰山" do
+    data = {
+      "properties" => { "id" => "new_taipei_918" },
+      "features" => [
+        station("泰山站一(泰山路)", "Taishan Sta. 1(Taishan Rd.)", 0),
+        station("崇光中學", "Chongguang High School", 0)
+      ]
+    }
+
+    termini = Geojson::RoutesManifestWriter.termini_for(data)
+    assert_equal "泰山", termini["departure"]
+    assert_equal "Taishan", termini["departure_en"]
+  end
+
   test "rail entries carry a bounding box for nearby lookups" do
     Dir.mktmpdir do |dir|
       path = Pathname.new(dir).join("routes.json")

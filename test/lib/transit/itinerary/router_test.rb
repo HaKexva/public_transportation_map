@@ -40,14 +40,77 @@ class Transit::ItineraryRouterTest < ActiveSupport::TestCase
     assert_equal 8, itinerary["duration_minutes"]
   end
 
-  test "returns nothing when the only service does not run that day" do
+  test "falls back to a taxi hop when nothing runs this week" do
     graph = graph_with([
       route("local", "區間車", "rail", [
         stop("a", "甲", 25.0, 121.5),
         stop("b", "乙", 25.05, 121.5)
+      ], "date_2030-01-01" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    Transit::Itinerary::StreetPath.fetcher = lambda do |profile, *_coords|
+      next nil unless profile == "car"
+
+      { "geometry" => [ [ 25.0, 121.5 ], [ 25.02, 121.51 ], [ 25.05, 121.5 ] ], "meters" => 7_000.0, "seconds" => 600.0, "profile" => "car" }
+    end
+    results = search(graph, point(25.0, 121.5, "甲"), point(25.05, 121.5, "乙"), SUNDAY, allow_taxi: true)
+
+    assert_equal [ "shuttle" ], results.map { |item| item["profile"] }
+    # Routed over the road: geometry, distance and drive time come from the car path.
+    taxi = results.first["legs"].first
+    assert_equal 3, taxi["geometry"].length
+    assert_equal 7_000.0, taxi["path_meters"]
+    assert_equal "car", taxi["street_profile"]
+    assert_equal 10 + Transit::Itinerary::Router::TAXI_WAIT_MINUTES, taxi["minutes"]
+    assert_equal taxi["minutes"], results.first["duration_minutes"]
+    leg = results.first["legs"].first
+    assert leg["shuttle"]
+    assert_equal I18n.t("map.itinerary.taxi"), leg["name"]
+    assert_equal 0, results.first["walk_minutes"]
+    assert results.first["duration_minutes"].positive?
+  ensure
+    Transit::Itinerary::StreetPath.fetcher = nil
+  end
+
+  test "does not offer a taxi hop unless the rider opts in" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.05, 121.5)
+      ], "date_2030-01-01" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    results = search(graph, point(25.0, 121.5, "甲"), point(25.05, 121.5, "乙"), SUNDAY)
+
+    assert(results.none? { |item| item["profile"] == "shuttle" })
+    assert(results.none? { |item| Array(item["legs"]).any? { |leg| leg["shuttle"] } })
+  end
+
+  test "reaches a place far from any stop with a shuttle to the nearest line" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [
+        stop("a", "甲站", 25.0, 121.5),
+        stop("b", "乙站", 25.2, 121.5)
       ], "weekday" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
     ])
-    assert_empty search(graph, point(25.0, 121.5, "甲"), point(25.05, 121.5, "乙"), SUNDAY)
+    # ~4.4 km from 甲站: no stop within walking range.
+    origin = point(25.0 - 0.04, 121.5, "山裡")
+    results = search(graph, origin, point(25.2, 121.5, "乙站"), MONDAY, allow_taxi: true)
+
+    ride_itinerary = results.find { |item| item["legs"].any? { |leg| leg["kind"] == "ride" } }
+    assert ride_itinerary, "expected a route that rides the line after a shuttle hop"
+    assert ride_itinerary["legs"].first["shuttle"]
+    assert_equal I18n.t("map.itinerary.relaxed_notice"), notice_for(graph, origin, point(25.2, 121.5, "乙站"), MONDAY, allow_taxi: true)
+  end
+
+  test "walks a few kilometres rather than returning nothing" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.3, 121.5)
+      ], "weekday" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    results = search(graph, point(25.1, 121.5, "甲乙之間"), point(25.1 + 2000.0 / 111_320, 121.5, "不遠處"), MONDAY)
+
+    assert_equal [ "walk" ], results.map { |item| item["profile"] }
   end
 
   test "offers an earlier transfer and a direct ride with fewer transfers" do
@@ -261,6 +324,76 @@ class Transit::ItineraryRouterTest < ActiveSupport::TestCase
     FileUtils.rm_f(path) if path
   end
 
+  test "reaches a peak far from every stop by riding then hiking" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [
+        stop("a", "甲站", 25.0, 121.5),
+        stop("b", "登山口", 25.2, 121.5)
+      ], "weekday" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    # ~7 km from the trailhead stop: beyond the 6 km wide search, so only a farther tier finds it.
+    peak = point(25.2 + 0.063, 121.5, "某某主峰").merge("types" => [ "peak" ])
+    results = search(graph, point(25.0, 121.5, "甲站"), peak, MONDAY)
+
+    itinerary = results.find { |item| item["legs"].any? { |leg| leg["kind"] == "ride" } }
+    assert itinerary, "expected a ride plus a hike"
+    last = itinerary["legs"].last
+    assert last["hike"]
+    refute last["shuttle"]
+    assert_operator last["minutes"], :>, 120
+    refute(results.any? { |item| item["profile"] == "shuttle" })
+  end
+
+  test "never joins two islands with a taxi" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [ stop("a", "甲", 25.0, 121.5), stop("b", "乙", 25.2, 121.5) ], "weekday" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    # 金門 is far from any stop and across the strait from the mainland line.
+    results = search(graph, point(24.43, 118.32, "金城"), point(25.2, 121.5, "乙"), MONDAY)
+
+    assert_empty results
+  end
+
+  test "falls back to a taxi to the trailhead stop and a hike when nothing connects to a peak" do
+    graph = graph_with([
+      route("local", "區間車", "rail", [ stop("a", "甲", 25.0, 121.5), stop("b", "登山口", 25.1, 121.5) ], "date_2030-01-01" => { trips: [ [ 8 * 60, 8 * 60 + 20 ] ] })
+    ])
+    peak = point(25.1 + 0.045, 121.5, "某某山").merge("types" => [ "peak" ])
+    results = search(graph, point(25.0, 121.5, "甲"), peak, MONDAY, allow_taxi: true)
+
+    assert_equal 1, results.size
+    legs = results.first["legs"]
+    assert legs.first["shuttle"]
+    assert legs.last["hike"]
+    assert_equal "登山口", legs.last["from"]["name"]
+  end
+
+  test "an evening search catches the next morning's headway service" do
+    graph = graph_with([
+      route("ferry", "渡輪", "ferry", [ stop("a", "東港", 22.46, 120.45, "ferry"), stop("b", "琉球", 22.34, 120.37, "ferry") ],
+            "daily" => { headways: [ { start: 7 * 60, end: 17 * 60, every: 30, ride: [ 30 ] } ] })
+    ])
+    results = search(graph, point(22.46, 120.45, "東港"), point(22.34, 120.37, "琉球"), Time.zone.parse("2026-12-07T22:30"))
+
+    ride = results.find { |item| item["legs"].any? { |leg| leg["kind"] == "ride" } }
+    assert ride, "expected the 07:00 boat"
+    assert_equal "2026-12-08T07:00", ride["legs"].find { |leg| leg["kind"] == "ride" }["board_at"][0, 16]
+  end
+
+  test "looks at the next days when the line only runs on some weekdays" do
+    graph = graph_with([
+      route("flight", "航班", "flight", [ stop("a", "甲機場", 25.0, 121.5, "flight"), stop("b", "乙機場", 25.3, 121.5, "flight") ],
+            "dow_5" => { trips: [ [ 10 * 60, 10 * 60 + 40 ] ] })
+    ])
+    router = Transit::Itinerary::Router.new(graph, origin: point(25.0, 121.5, "甲機場"), destination: point(25.3, 121.5, "乙機場"), depart_at: MONDAY)
+    results = router.call
+
+    ride = results.find { |item| item["legs"].any? { |leg| leg["kind"] == "ride" } }
+    assert ride, "expected the Friday flight"
+    assert ride["depart_at"].start_with?("2026-10-30"), ride["depart_at"]
+    assert_includes router.notice, "10/30"
+  end
+
   def graph_with(patterns)
     Transit::Itinerary::Compiler.build(patterns:)
   end
@@ -277,7 +410,153 @@ class Transit::ItineraryRouterTest < ActiveSupport::TestCase
     { "name" => name, "lat" => lat, "lon" => lon }
   end
 
-  def search(graph, origin, destination, depart_at)
-    Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at:).call
+  def search(graph, origin, destination, depart_at, **opts)
+    Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at:, **opts).call
+  end
+
+  def notice_for(graph, origin, destination, depart_at, **opts)
+    router = Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at:, **opts)
+    router.call
+    router.notice
+  end
+
+  test "decorates walk legs with street-following geometry" do
+    graph = graph_with([
+      route("blue", "藍線", "metro", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.03, 121.5)
+      ], "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 6, ride: [ 4 ] } ] })
+    ])
+    origin = { "name" => "出發", "lat" => 25.0 - (300.0 / 111_320), "lon" => 121.5 }
+    Transit::Itinerary::StreetPath.fetcher = ->(_profile, from_lat, from_lon, to_lat, to_lon) {
+      {
+        "geometry" => [ [ from_lat, from_lon ], [ (from_lat + to_lat) / 2.0, (from_lon + to_lon) / 2.0 + 0.0004 ], [ to_lat, to_lon ] ],
+        "meters" => 380.0
+      }
+    }
+
+    itinerary = search(graph, origin, point(25.03, 121.5, "乙"), MONDAY).first
+    walk = itinerary["legs"].find { |leg| leg["kind"] == "walk" }
+    assert walk
+    assert_operator walk["geometry"].length, :>, 2
+    assert_equal 380.0, walk["path_meters"]
+    # Walk legs must be routed on the foot (sidewalk) profile, not driving.
+    assert_equal "foot", walk["street_profile"]
+  ensure
+    Transit::Itinerary::StreetPath.fetcher = nil
+  end
+
+  test "normalize_modes ignores unknown modes and treats all/none as no filter" do
+    assert_nil Transit::Itinerary::Router.normalize_modes(nil)
+    assert_nil Transit::Itinerary::Router.normalize_modes("")
+    assert_nil Transit::Itinerary::Router.normalize_modes(Transit::Itinerary::Router::MODES)
+    assert_equal %w[metro bus], Transit::Itinerary::Router.normalize_modes("metro, bus ,teleport")
+    assert_equal %w[rail], Transit::Itinerary::Router.normalize_modes([ "rail", "rail" ])
+  end
+
+  test "only rides the transport modes the rider prefers" do
+    graph = graph_with([
+      route("blue", "藍線", "metro", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.03, 121.5)
+      ], "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 6, ride: [ 12 ] } ] }),
+      {
+        id: "bus_1", name: "1路", mode: "bus",
+        stops: [ stop("a", "甲", 25.0, 121.5, "bus"), stop("b", "乙", 25.03, 121.5, "bus") ],
+        services: { "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 10, ride: [ 20 ] } ] } }
+      }
+    ])
+    origin = point(25.0, 121.5, "甲")
+    destination = point(25.03, 121.5, "乙")
+    ride_modes = ->(results) {
+      results.flat_map { |item| item["legs"].select { |leg| leg["kind"] == "ride" }.map { |leg| leg["mode"] } }.uniq
+    }
+
+    both = Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at: MONDAY).call
+    assert_includes ride_modes.call(both), "metro"
+
+    bus_only = Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at: MONDAY, modes: %w[bus]).call
+    assert_equal [ "bus" ], ride_modes.call(bus_only)
+
+    metro_only = Transit::Itinerary::Router.new(graph, origin:, destination:, depart_at: MONDAY, modes: "metro").call
+    assert_equal [ "metro" ], ride_modes.call(metro_only)
+  end
+
+  test "keeps the straight chord when the street path lookup is slower than the budget" do
+    graph = graph_with([
+      route("blue", "藍線", "metro", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.03, 121.5)
+      ], "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 6, ride: [ 4 ] } ] })
+    ])
+    origin = { "name" => "出發", "lat" => 25.0 - (300.0 / 111_320), "lon" => 121.5 }
+    Transit::Itinerary::StreetPath.fetcher = ->(*) { sleep 0.6; nil }
+
+    silence = Transit::Itinerary::Router::STREET_PATH_BUDGET
+    Transit::Itinerary::Router.send(:remove_const, :STREET_PATH_BUDGET)
+    Transit::Itinerary::Router.const_set(:STREET_PATH_BUDGET, 0.05)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    itinerary = search(graph, origin, point(25.03, 121.5, "乙"), MONDAY).first
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    assert_operator elapsed, :<, 0.5
+    assert itinerary["legs"].find { |leg| leg["kind"] == "walk" }
+  ensure
+    Transit::Itinerary::StreetPath.fetcher = nil
+    Transit::Itinerary::Router.send(:remove_const, :STREET_PATH_BUDGET)
+    Transit::Itinerary::Router.const_set(:STREET_PATH_BUDGET, silence)
+  end
+
+  test "lists every stop on a ride with coordinates, with times only for timetable trips" do
+    graph = graph_with([
+      route("blue", "藍線", "metro", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("m", "中", 25.015, 121.5),
+        stop("b", "乙", 25.03, 121.5)
+      ], "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 6, ride: [ 2, 2 ] } ] })
+    ])
+    ride = search(graph, point(25.0, 121.5, "甲"), point(25.03, 121.5, "乙"), MONDAY).first["legs"].find { |leg| leg["kind"] == "ride" }
+
+    assert_equal %w[甲 中 乙], ride["stops"].map { |stop| stop["name"] }
+    assert ride["stops"].all? { |stop| stop["lat"].is_a?(Float) && stop["lon"].is_a?(Float) }
+    assert ride["stops"].none? { |stop| stop.key?("time") }
+  end
+
+  test "a transfer too long to walk becomes a shuttle without a sidewalk path" do
+    # 馬公商港 → 馬公機場 style hop: ~9 km apart, linked by an explicit transfer.
+    graph = Transit::Itinerary::Compiler.build(
+      patterns: [
+        { id: "ferry_1", name: "渡輪", mode: "ferry",
+          stops: [ stop("a", "起碼頭", 23.0, 119.0, "ferry"), stop("b", "馬公商港", 23.5636, 119.5641, "ferry") ],
+          services: { "daily" => { trips: [ [ 8 * 60, 9 * 60 ] ], headways: [] } } },
+        { id: "flight_1", name: "飛機", mode: "flight",
+          stops: [ stop("c", "馬公機場", 23.5604, 119.6294 + 0.07, "flight"), stop("d", "遠方機場", 25.0, 121.5, "flight") ],
+          services: { "daily" => { trips: [ [ 11 * 60, 12 * 60 ] ], headways: [] } } }
+      ],
+      transfers: [ { from_key: "b", to_key: "c", minutes: 25 } ]
+    )
+
+    results = search(graph, point(23.0, 119.0, "起碼頭"), point(25.0, 121.5, "遠方機場"), Time.zone.local(2026, 10, 26, 7, 0, 0), allow_taxi: true)
+    leg = results.flat_map { |item| item["legs"] }.find { |l| l["kind"] == "walk" && l["shuttle"] }
+    assert leg, "expected the long transfer to be marked as a shuttle"
+
+    assert_equal I18n.t("map.itinerary.shuttle"), leg["name"]
+    assert_nil leg["street_profile"]
+
+    without = search(graph, point(23.0, 119.0, "起碼頭"), point(25.0, 121.5, "遠方機場"), Time.zone.local(2026, 10, 26, 7, 0, 0))
+    refute(without.flat_map { |item| item["legs"] }.any? { |l| l["shuttle"] })
+  end
+
+  test "keeps offering other routes beyond the first alternative" do
+    lines = %w[A B C D].each_with_index.map do |id, index|
+      route(id.downcase, "#{id}線", "metro", [
+        stop("a", "甲", 25.0, 121.5),
+        stop("b", "乙", 25.03, 121.5)
+      ], "weekday" => { headways: [ { start: 6 * 60, end: 23 * 60, every: 6, ride: [ 10 + index * 3 ] } ] })
+    end
+    results = search(graph_with(lines), point(25.0, 121.5, "甲"), point(25.03, 121.5, "乙"), MONDAY)
+    names = results.flat_map { |item| item["legs"].select { |leg| leg["kind"] == "ride" }.map { |leg| leg["name"] } }.uniq
+
+    assert_operator names.size, :>=, 3, "expected several distinct lines, got #{names.inspect}"
   end
 end

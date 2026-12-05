@@ -117,12 +117,14 @@ module Transit
     end
 
     # TDX SubRouteID / RouteID (both used as live-feed route ids) => app route id,
-    # via the stored TDX Route rows and the app routes' refs.
+    # via the stored TDX Route rows, keyless 大臺北 GetRoute.gz, and the app routes' refs.
     def route_index(city_ids)
       index = {}
       Array(city_ids).each do |city_id|
         by_ref = app_routes_by_ref(city_id)
         next if by_ref.empty?
+
+        merge_blob_route_index!(index, city_id, by_ref) if BLOB_FEEDS.key?(city_id.to_s)
 
         BusRouteTimetable.where(city_id:).select(:id, :route_name, :routes).find_each do |row|
           target = by_ref[row.route_name]
@@ -138,6 +140,24 @@ module Transit
       index
     end
 
+    # Every app route id that shares a public ref with any of the given ids
+    # (campus / detour siblings of the fleet-index canonical id).
+    def sibling_app_ids(city_id, app_route_ids, routes: nil)
+      wanted = Array(app_route_ids).map(&:to_s).reject(&:blank?).to_set
+      return [] if wanted.empty?
+
+      source = routes.nil? ? Array(RouteCatalog.manifest["bus"]) : Array(routes)
+      city_routes = source.select { |route| route["city_id"].to_s == city_id.to_s }
+      refs = city_routes.select { |route| wanted.include?(route["id"].to_s) }
+        .flat_map { |route| [ route["ref"].to_s, *Array(route["merged_refs"]).map(&:to_s) ] }
+        .reject(&:blank?).to_set
+      return wanted.to_a if refs.empty?
+
+      city_routes.select { |route|
+        refs.include?(route["ref"].to_s) || Array(route["merged_refs"]).any? { |ref| refs.include?(ref.to_s) }
+      }.map { |route| route["id"].to_s }
+    end
+
     def app_routes_by_ref(city_id)
       routes = Array(RouteCatalog.manifest["bus"]).select { |route| route["city_id"] == city_id }.sort_by { |route| route["id"].length }
       by_ref = {}
@@ -148,6 +168,39 @@ module Transit
       end
       by_ref.delete("")
       by_ref
+    end
+
+    # Keyless GetRoute.gz: Id / pathAttributeId → shortest app route for that name.
+    def merge_blob_route_index!(index, city_id, by_ref)
+      blob_route_rows(city_id).each do |row|
+        names = [
+          row["pathAttributeName"],
+          row["nameZh"],
+          row["aliasName"]
+        ].map { |name| name.to_s.strip }.reject(&:blank?).uniq
+        target = names.filter_map { |name| by_ref[name] }.first
+        next unless target
+
+        id = row["Id"].to_s
+        path_id = row["pathAttributeId"].to_s
+        index[id] ||= target if id.present? && id != "0"
+        index[path_id] ||= target if path_id.present? && path_id != "0"
+      end
+    rescue StandardError => error
+      Rails.logger.warn("[BusFleet] #{city_id} GetRoute index: #{error.message}")
+    end
+
+    def blob_route_rows(city_id)
+      feed = BLOB_FEEDS[city_id.to_s]
+      return [] unless feed
+
+      if defined?(Rails) && Rails.cache
+        Rails.cache.fetch("bus_fleet/blob_routes/#{city_id}/v1", expires_in: 6.hours) do
+          Array(JSON.parse(blob(feed, "GetRoute.gz"))["BusInfo"])
+        end
+      else
+        Array(JSON.parse(blob(feed, "GetRoute.gz"))["BusInfo"])
+      end
     end
 
     # --- route summary -------------------------------------------------------

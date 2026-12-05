@@ -20,7 +20,7 @@ class RoutesManifestWriterTest < ActiveSupport::TestCase
     path.delete if path.exist?
   end
 
-  test "taipei metro lists 棕紅綠橘藍 then 安坑 三鶯 and pilot buses" do
+  test "taipei metro lists only 棕紅綠橘藍; ankeng sanying circular are new taipei metro" do
     path = Rails.root.join("tmp", "routes_manifest_test_#{name}.json")
     Geojson::RoutesManifestWriter.write!(path: path)
 
@@ -32,14 +32,15 @@ class RoutesManifestWriterTest < ActiveSupport::TestCase
       wenhu_line tamsui_xinyi xinbeitou_branch
       songshan_xindian xiaobitan_branch
       zhonghe_xinlu bannan
-      ankeng_lrt sanying_line
-      new_taipei_985_xiandao_d20c01d95e
-      new_taipei_629_xiandao_447f13f5ac
-      new_taipei_lan_2_xiandao_03ad35aed7
     ]
     assert_equal expected_prefix, taipei_ids.first(expected_prefix.length)
-    assert_not_includes new_taipei_ids, "ankeng_lrt"
-    assert_not_includes new_taipei_ids, "sanying_line"
+    assert_not_includes taipei_ids, "ankeng_lrt"
+    assert_not_includes taipei_ids, "sanying_line"
+    assert_not_includes taipei_ids, "circular"
+    assert_includes new_taipei_ids, "circular"
+    assert_includes new_taipei_ids, "ankeng_lrt"
+    assert_includes new_taipei_ids, "sanying_line"
+    assert_empty taipei_ids.grep(/xiandao/)
   ensure
     path.delete if path.exist?
   end

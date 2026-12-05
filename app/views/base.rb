@@ -48,12 +48,20 @@ class Views::Base < Components::Base
     else
       route["name"]
     end
-    return name unless route["city_id"].to_s == "Taoyuan"
 
-    note = Geojson::BusCatalog.taoyuan_trunk_name(route["ref"])
-    return name if note.blank? || name.to_s.include?(note)
+    if route["city_id"].to_s == "Taoyuan"
+      note = Geojson::BusCatalog.taoyuan_trunk_name(route["ref"])
+      if note.present? && !name.to_s.include?(note)
+        name = "#{name}（#{note}）"
+      end
+    end
 
-    "#{name}（#{note}）"
+    trunk_note = Geojson::BusCatalog.taipei_trunk_former_note(route["ref"])
+    if trunk_note.present? && !name.to_s.include?(trunk_note)
+      name = "#{name}（#{trunk_note}）"
+    end
+
+    name
   end
 
   # Official bus caption, beside the route number: 起站－迄站.
@@ -65,10 +73,27 @@ class Views::Base < Components::Base
     else
       [ route["departure"], route["destination"] ]
     end
+    from = normalize_bus_terminus_name(from)
+    to = normalize_bus_terminus_name(to)
     return if from.blank? || to.blank?
     return from if from == to
 
     english_locale? ? "#{from} – #{to}" : "#{from}－#{to}"
+  end
+
+  # Display-only terminus aliases (stop poles / TDX names stay unchanged).
+  def normalize_bus_terminus_name(name)
+    text = name.to_s
+    return text if text.blank?
+
+    # 南港花園社區一/二/… are the same terminus for display; drop the unit number.
+    text = text.sub(/\A南港花園社區[一二三四五六七八九十\d]+\z/u, "南港花園社區")
+    text = text.sub(/\ANangang Garden Community\s*[0-9IVXivx]+\z/i, "Nangang Garden Community")
+    text = text.sub(/\ANanGang Public Housing\s*[0-9IVXivx]+\z/i, "Nangang Garden Community")
+    # Buses that TDX ends at 萬坪公園 serve the Banqiao MRT side for riders.
+    text = "捷運板橋站" if text == "萬坪公園"
+    text = "MRT Banqiao Sta." if text.match?(/\AWanping Park\z/i)
+    text
   end
 
   # Parent folds above a bus route in the layer list, e.g. 新北市 › 900-999.
@@ -185,11 +210,21 @@ class Views::Base < Components::Base
           alt: ""
         )
       end
+      # Ferry (and other water routes) rarely have a published schematic image —
+      # draw the track from GeoJSON here so the 路線圖 tab is never blank.
+      div(
+        class: "route-official-panel__schematic hidden mx-auto w-full max-w-sm",
+        data: { map_target: "routeOfficialSchematic" },
+        aria: { hidden: true }
+      )
       p(
         class: "hidden px-2 py-8 text-center text-sm text-muted-foreground",
         data: { map_target: "routeOfficialEmpty" }
       ) { t("route.official_map_missing") }
-      p(class: "route-official-panel__source mt-3 text-center text-[11px] text-muted-foreground") { t("route.official_map_source") }
+      p(
+        class: "route-official-panel__source mt-3 text-center text-[11px] text-muted-foreground",
+        data: { map_target: "routeOfficialSource" }
+      ) { t("route.official_map_source") }
     end
   end
 
@@ -219,6 +254,26 @@ class Views::Base < Components::Base
           )
           span(class: "time-scrubber__sep", aria: { hidden: true }) { "·" }
           span(class: "time-scrubber__time", data: { time_scrubber_target: "timeLabel" })
+        end
+
+        div(
+          class: "time-scrubber__regions",
+          role: "group",
+          aria: { label: t("map.regions.aria") },
+          data: { map_target: "regionSwitcher" }
+        ) do
+          %w[north central south east].each do |region_id|
+            button(
+              type: "button",
+              class: "time-scrubber__btn time-scrubber__region",
+              aria: { pressed: region_id == "north" },
+              data: {
+                map_target: "regionChip",
+                region_id: region_id,
+                action: "click->map#selectViewRegion"
+              }
+            ) { t("map.regions.#{region_id}") }
+          end
         end
 
         label(class: "time-scrubber__slider-label time-scrubber__slider-label--bar") do
@@ -320,37 +375,89 @@ class Views::Base < Components::Base
           ) { t("map.time_scrubber.synthetic_badge") }
         end
 
-        div(class: "time-scrubber__periods", role: "group", aria: { label: t("map.time_scrubber.period_aria") }) do
-          [
-            [ "dawn", 0, 360, 5 * 60 ],
-            [ "early", 360, 540, 6 * 60 ],
-            [ "morning", 540, 720, 9 * 60 ],
-            [ "midday", 720, 900, 12 * 60 ],
-            [ "afternoon", 900, 1080, 15 * 60 ],
-            [ "evening", 1080, 1260, 18 * 60 ],
-            [ "night", 1260, 1440, 21 * 60 ]
-          ].each do |id, from_minutes, until_minutes, jump_minutes|
-            button(
-              type: "button",
-              class: "time-scrubber__btn time-scrubber__period",
-              data: {
-                time_scrubber_target: "periodButton",
-                action: "time-scrubber#pickPeriod",
-                period: id,
-                from: from_minutes,
-                until: until_minutes,
-                minutes: jump_minutes
-              }
-            ) { t("map.time_scrubber.period_#{id}") }
-          end
-        end
-
-        p(class: "time-scrubber__data-note") { t("map.time_scrubber.data_note") }
-
         div(class: "time-scrubber__footer") do
           span(class: "time-scrubber__stats", data: { time_scrubber_target: "vehicleCount" }) { t("map.time_scrubber.vehicle_count", count: 0) }
         end
       end
+    end
+  end
+
+  def render_map_icon
+    svg(
+      xmlns: "http://www.w3.org/2000/svg",
+      viewbox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      stroke_width: "2",
+      stroke_linecap: "round",
+      stroke_linejoin: "round",
+      class: "size-5 text-primary"
+    ) do |s|
+      s.path(d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z")
+      s.path(d: "M15 5.764v15")
+      s.path(d: "M9 3.236v15")
+    end
+  end
+
+  def render_theme_toggle
+    button(
+      type: "button",
+      class: "theme-toggle inline-flex shrink-0 items-center rounded-lg border border-border bg-muted/50 p-0.5",
+      aria: { label: t("map.theme_toggle") },
+      data: {
+        controller: "ruby-ui--theme-toggle",
+        action: "click->ruby-ui--theme-toggle#toggle"
+      }
+    ) do
+      span(
+        class: "theme-toggle-button",
+        aria: { hidden: true },
+        data: { ruby_ui__theme_toggle_target: "lightButton" }
+      ) { render_sun_icon }
+
+      span(
+        class: "theme-toggle-button hidden",
+        aria: { hidden: true },
+        data: { ruby_ui__theme_toggle_target: "darkButton" }
+      ) { render_moon_icon }
+    end
+  end
+
+  def render_sun_icon
+    svg(
+      xmlns: "http://www.w3.org/2000/svg",
+      viewbox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      stroke_width: "2",
+      stroke_linecap: "round",
+      stroke_linejoin: "round",
+      class: "size-4"
+    ) do |s|
+      s.circle(cx: "12", cy: "12", r: "4")
+      s.path(d: "M12 2v2")
+      s.path(d: "M12 20v2")
+      s.path(d: "m4.93 4.93 1.41 1.41")
+      s.path(d: "m17.66 17.66 1.41 1.41")
+      s.path(d: "M2 12h2")
+      s.path(d: "M20 12h2")
+      s.path(d: "m6.34 17.66-1.41 1.41")
+      s.path(d: "m19.07 4.93-1.41 1.41")
+    end
+  end
+
+  def render_moon_icon
+    svg(
+      xmlns: "http://www.w3.org/2000/svg",
+      viewbox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      stroke_width: "2",
+      stroke_linecap: "round",
+      stroke_linejoin: "round",
+      class: "size-4"
+    ) do |s|
+      s.path(d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z")
     end
   end
 end

@@ -1,0 +1,93 @@
+{
+  "type": "FeatureCollection",
+  "name": "飛機立榮 高雄－馬公",
+  "properties": {
+    "source": "立榮 高雄－馬公 國內線。班次取自 2026 年 12 月航班時刻表（12/01–12/31），實際以航空公司公告為準。",
+    "network": "飛機",
+    "ref": "B7 KHH–MZG"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "route",
+        "ref": "B7 KHH–MZG",
+        "name": "立榮 高雄－馬公",
+        "name_en": "UNI Kaohsiung–Magong",
+        "color": "#e11d48",
+        "track_source": "observed"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            120.35,
+            22.5771
+          ],
+          [
+            120.1113,
+            22.5843
+          ],
+          [
+            120.0983,
+            22.5885
+          ],
+          [
+            120.0872,
+            22.5992
+          ],
+          [
+            119.6904,
+            23.6187
+          ],
+          [
+            119.6552,
+            23.636
+          ],
+          [
+            119.6283,
+            23.5687
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "KHH",
+        "airport_code": "KHH",
+        "name": "高雄小港機場",
+        "name_en": "Kaohsiung International Airport",
+        "line": "立榮 高雄－馬公",
+        "color": "#e11d48"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          120.35,
+          22.5771
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "feature_type": "airport",
+        "ref": "MZG",
+        "airport_code": "MZG",
+        "name": "澎湖馬公機場",
+        "name_en": "Penghu Magong Airport",
+        "line": "立榮 高雄－馬公",
+        "color": "#e11d48"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          119.6283,
+          23.5687
+        ]
+      }
+    }
+  ]
+}

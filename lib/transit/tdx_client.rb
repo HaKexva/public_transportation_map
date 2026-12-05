@@ -41,6 +41,16 @@ module Transit
         ActiveModel::Type::Boolean.new.cast(ENV.fetch("TDX_ENABLED", "true"))
       end
 
+      # TDX_TRAFFIC_ENABLED=1 keeps the Road/Traffic feeds (the road congestion
+      # layer, a few calls a minute) running while TDX_ENABLED=0 pauses the rest.
+      def traffic_enabled?
+        ActiveModel::Type::Boolean.new.cast(ENV.fetch("TDX_TRAFFIC_ENABLED", "false"))
+      end
+
+      def allowed_path?(path)
+        enabled? || (traffic_enabled? && path.to_s.delete_prefix("/").start_with?("v2/Road/Traffic/"))
+      end
+
       # Breaker, rate-limit and usage state shared by every process. A
       # per-process (memory) or no-op (null) Rails.cache cannot share it, so
       # fall back to a small file store under tmp/.
@@ -125,7 +135,17 @@ module Transit
     end
 
     def configured?
-      self.class.enabled? && @client_id.present? && @client_secret.present?
+      self.class.enabled? && credentials?
+    end
+
+    # configured? for one dataset: the road-traffic feeds may stay on while the
+    # rest of TDX is paused (TDX_TRAFFIC_ENABLED).
+    def configured_for?(path)
+      self.class.allowed_path?(path) && credentials?
+    end
+
+    def credentials?
+      @client_id.present? && @client_secret.present?
     end
 
     # Hits the token endpoint before a long import. Dead credentials raise
@@ -138,7 +158,7 @@ module Transit
     end
 
     def fetch_all(path, query: {}, page_size: DEFAULT_PAGE_SIZE)
-      raise ConfigurationError, disabled_message unless configured?
+      raise ConfigurationError, disabled_message unless configured_for?(path)
 
       records = []
       skip = 0
@@ -159,7 +179,7 @@ module Transit
     end
 
     def get_json(path, query: {})
-      raise ConfigurationError, disabled_message unless configured?
+      raise ConfigurationError, disabled_message unless configured_for?(path)
 
       check_breaker!
       uri = URI.join("#{API_BASE}/", path.delete_prefix("/"))
