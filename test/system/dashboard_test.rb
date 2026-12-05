@@ -1123,6 +1123,7 @@ class DashboardTest < ApplicationSystemTestCase
 
   test "shows cross-system transfer marker at zuoying when hsr and kaohsiung red line are visible" do
     visit root_path
+    assert_no_selector ".is-booting", wait: 30
 
     within "#taiwan-region-map" do
       assert_selector ".leaflet-tile-pane", wait: 10
@@ -1138,7 +1139,11 @@ class DashboardTest < ApplicationSystemTestCase
       show("red_line")
     JS
 
-    assert_selector ".out-of-station-transfer-line--passage", wait: 15, minimum: 1, visible: :all
+    assert_selector ".leaflet-overlay-pane path.leaflet-interactive", wait: 20, minimum: 2
+
+    zuoying_span = ->(span) { span["minLat"].between?(22.5, 22.85) && span["maxLat"] < 23.2 }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&zuoying_span) }
+    assert spans.any?(&zuoying_span), "expected a Zuoying-local HSR–紅線 passage, got #{spans.inspect}"
     assert_selector ".leaflet-stationMarkers-pane .leaflet-interactive", wait: 15, minimum: 1, visible: :all
   end
 
