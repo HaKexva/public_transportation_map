@@ -28,7 +28,7 @@ class Transit::FlightTrackLearnerTest < ActiveSupport::TestCase
 
   setup do
     @root = Rails.root.join("tmp/flight_tracks_#{SecureRandom.hex(4)}")
-    @today = Date.new(2026, 12, 3)
+    @today = Date.current
   end
 
   teardown do

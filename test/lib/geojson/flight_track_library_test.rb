@@ -165,11 +165,12 @@ class GeojsonFlightTrackLibraryTest < ActiveSupport::TestCase
   end
 
   test "pending? is true only for today's unfinished flight of that aircraft" do
-    record(tsa_mzg.first(4), key: "89914a-1796295101", observed_on: Date.new(2026, 12, 3))
-    args = { slug: "mandarin_tsa_mzg", direction: "forward", icao24: "89914a", observed_on: Date.new(2026, 12, 3), root: @root }
+    today = Date.current
+    record(tsa_mzg.first(4), key: "89914a-1796295101", observed_on: today)
+    args = { slug: "mandarin_tsa_mzg", direction: "forward", icao24: "89914a", observed_on: today, root: @root }
 
     assert Library.pending?(**args)
-    assert_not Library.pending?(**args, observed_on: Date.new(2026, 12, 4))
+    assert_not Library.pending?(**args, observed_on: today + 1)
     assert_not Library.pending?(**args, icao24: "89913a")
     assert_not Library.pending?(**args, direction: "reverse")
   end
