@@ -4,12 +4,13 @@ module Geojson
   # Weekend / holiday suspensions from TDX Schedule ServiceDay flags, stored on
   # each bus GeoJSON as properties.off_days (e.g. ["saturday", "sunday"]) so
   # route lists can flag them without a TDX call per route. Also stores
-  # properties.daily_trips (weekday departures in the busier direction), which
-  # the map uses to shade frequent routes darker.
+  # properties.daily_trips / holiday_trips (departures in the busier direction),
+  # which the map uses to shade frequent routes darker — weekday vs 例假日.
   #
   #   bin/rails geojson:bus_service_days
   module BusServiceDays
     WEEKDAY_KEYS = %w[Monday Tuesday Wednesday Thursday Friday].freeze
+    HOLIDAY_KEYS = %w[Saturday Sunday NationalHolidays].freeze
     OFF_DAY_KEYS = { "saturday" => "Saturday", "sunday" => "Sunday", "holiday" => "NationalHolidays" }.freeze
     # 夜間公車把過午夜的班次記在同一個 ServiceDay（23:30 與 00:05 都算週三）。
     # 00:00–03:00 接在 24:00 之後，不算隔天早上的第一班。
@@ -36,11 +37,20 @@ module Geojson
     # Weekday departures in the busier direction: listed Timetables trips plus
     # the trips implied by Frequencys headway bands. nil without data.
     def daily_trips(rows)
+      direction_trips(rows) { |entry| weekday?(entry) }
+    end
+
+    # 例假日（週六／週日／國定假日）departures in the busier direction.
+    def holiday_trips(rows)
+      direction_trips(rows) { |entry| holiday_service?(entry) }
+    end
+
+    def direction_trips(rows)
       per_direction = Array(rows).group_by { |row| row["Direction"].to_i }.values.map do |direction_rows|
-        times = direction_rows.flat_map { |row| Array(row["Timetables"]) }.select { |trip| weekday?(trip) }
+        times = direction_rows.flat_map { |row| Array(row["Timetables"]) }.select { |trip| yield(trip) }
           .filter_map { |trip| trip.dig("StopTimes", 0, "DepartureTime") }
         trips = count_departures(times)
-        bands = direction_rows.flat_map { |row| Array(row["Frequencys"]) }.select { |band| weekday?(band) }
+        bands = direction_rows.flat_map { |row| Array(row["Frequencys"]) }.select { |band| yield(band) }
           .uniq { |band| band.values_at("StartTime", "EndTime", "MinHeadwayMins", "MaxHeadwayMins") }
         trips + bands.sum { |band| band_trips(band) }
       end
@@ -51,6 +61,11 @@ module Geojson
     def weekday?(entry)
       service = entry["ServiceDay"]
       !service.is_a?(Hash) || service["Wednesday"].to_i == 1
+    end
+
+    def holiday_service?(entry)
+      service = entry["ServiceDay"]
+      !service.is_a?(Hash) || HOLIDAY_KEYS.any? { |key| service[key].to_i == 1 }
     end
 
     def band_trips(band)
@@ -194,12 +209,17 @@ module Geojson
         inside = Geojson::BusTimedDetours.inside_hours?(properties)
         own = clip_rows(own.presence || rows, detour_hours, inside:)
       end
-      off = off_days(own.presence || rows)
+      schedule = own.presence || rows
+      off = off_days(schedule)
       window = subroute != ref && variant.any? ? service_window(variant, main) : nil
-      trips = daily_trips(own.presence || rows)
-      return false if Array(properties["off_days"]) == off && properties["service_window"] == window && properties["daily_trips"] == trips
+      trips = daily_trips(schedule)
+      holiday = holiday_trips(schedule)
+      return false if Array(properties["off_days"]) == off &&
+        properties["service_window"] == window &&
+        properties["daily_trips"] == trips &&
+        properties["holiday_trips"] == holiday
 
-      { "off_days" => off.presence, "service_window" => window, "daily_trips" => trips }.each do |key, value|
+      { "off_days" => off.presence, "service_window" => window, "daily_trips" => trips, "holiday_trips" => holiday }.each do |key, value|
         value ? properties[key] = value : properties.delete(key)
       end
       File.write(path, "#{JSON.pretty_generate(data)}\n")

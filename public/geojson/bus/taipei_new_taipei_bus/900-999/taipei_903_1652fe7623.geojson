@@ -6,7 +6,7 @@
     "name": "903",
     "name_en": "903",
     "ref": "903",
-    "color": "#9333EA",
+    "color": "#6D28D9",
     "city_id": "Taipei",
     "source": "TDX Bus Shape / StopOfRoute",
     "campus_span": "inside",
@@ -20,7 +20,9 @@
     "operator_en": "Shin-Shin Bus Co., Ltd.",
     "off_days": [
       "sunday"
-    ]
+    ],
+    "daily_trips": 14,
+    "holiday_trips": 5
   },
   "features": [
     {
@@ -30,7 +32,7 @@
         "ref": "903",
         "name": "903",
         "name_en": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "corners_rounded": true
       },
@@ -1183,7 +1185,7 @@
         "ref": "903",
         "name": "903",
         "name_en": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "corners_rounded": true
       },
@@ -2261,7 +2263,7 @@
         "name": "忠三街口",
         "name_en": "Zhong 3rd St. Entrance",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165603309"
       },
@@ -2281,7 +2283,7 @@
         "name": "康湖隧道口(白馬山莊)",
         "name_en": "Kanghu Tunnel(White Horse Villa)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1025"
       },
@@ -2301,7 +2303,7 @@
         "name": "五分埤",
         "name_en": "Wufenpi",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000201"
       },
@@ -2321,7 +2323,7 @@
         "name": "東湖國中",
         "name_en": "Donghu Junior High School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1055"
       },
@@ -2341,7 +2343,7 @@
         "name": "康樂街",
         "name_en": "Kangle St.",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000203"
       },
@@ -2361,7 +2363,7 @@
         "name": "東湖社區",
         "name_en": "Donghu Community",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "50444"
       },
@@ -2381,7 +2383,7 @@
         "name": "東湖國小",
         "name_en": "Donghu Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8531"
       },
@@ -2401,7 +2403,7 @@
         "name": "五分社區",
         "name_en": "Wufen Community",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "5441"
       },
@@ -2421,7 +2423,7 @@
         "name": "明湖國中",
         "name_en": "Minghu Junior High School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8534"
       },
@@ -2441,7 +2443,7 @@
         "name": "明湖國小(公共電視台)",
         "name_en": "Minghu Elementary School (PTS)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "50442"
       },
@@ -2461,7 +2463,7 @@
         "name": "捷運葫洲站(康寧大學)",
         "name_en": "MRT Huzhou Sta. (University of Kang Ning)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165606697"
       },
@@ -2481,7 +2483,7 @@
         "name": "民權隧道",
         "name_en": "Minquan Tunnel",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "50443"
       },
@@ -2501,7 +2503,7 @@
         "name": "民權隧道二",
         "name_en": "Minquan Tunnel 2",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8675"
       },
@@ -2521,7 +2523,7 @@
         "name": "民權東路六段(民權敦品)",
         "name_en": "Minquan E. Rd. Sec. 6 (Minquan Dunpin)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8674"
       },
@@ -2541,7 +2543,7 @@
         "name": "國防醫學大學",
         "name_en": "National Defense Medical University",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8673"
       },
@@ -2561,7 +2563,7 @@
         "name": "三總內湖站",
         "name_en": "Tri-Service General Hospital",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "980"
       },
@@ -2581,7 +2583,7 @@
         "name": "國防醫學中心",
         "name_en": "National Defense Medical Center",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1080"
       },
@@ -2601,7 +2603,7 @@
         "name": "內湖行政大樓",
         "name_en": "Neihu Admin. Building",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8667"
       },
@@ -2621,7 +2623,7 @@
         "name": "三民國中",
         "name_en": "Sanmin Junior High School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8666"
       },
@@ -2641,7 +2643,7 @@
         "name": "時報廣場",
         "name_en": "China Times Daily News Square",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8601"
       },
@@ -2661,7 +2663,7 @@
         "name": "民權大橋",
         "name_en": "Minquan Bridge",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8602"
       },
@@ -2681,7 +2683,7 @@
         "name": "三民國小",
         "name_en": "Sanmin Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "10403"
       },
@@ -2701,7 +2703,7 @@
         "name": "民權國小",
         "name_en": "Minquan Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8650"
       },
@@ -2721,7 +2723,7 @@
         "name": "中華航空",
         "name_en": "China Airlines",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "8604"
       },
@@ -2741,7 +2743,7 @@
         "name": "民生敦化路口",
         "name_en": "Minsheng & Dunhua Intersection",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "13106"
       },
@@ -2761,7 +2763,7 @@
         "name": "長春敦化路口",
         "name_en": "Changchun & Dunhua Roads",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1298"
       },
@@ -2781,7 +2783,7 @@
         "name": "臺北小巨蛋",
         "name_en": "Taipei Arena",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "13107"
       },
@@ -2801,7 +2803,7 @@
         "name": "八德敦化路口",
         "name_en": "Bade & Dunhua Intersection",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1488"
       },
@@ -2821,7 +2823,7 @@
         "name": "市民敦化路口",
         "name_en": "Civic Blvd. and Dunhua Intersection",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "13109"
       },
@@ -2841,7 +2843,7 @@
         "name": "頂好市場",
         "name_en": "Dinghao Market",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "3932"
       },
@@ -2861,7 +2863,7 @@
         "name": "捷運忠孝復興站",
         "name_en": "MRT Zhongxiao Fuxing Sta.",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "6993"
       },
@@ -2881,7 +2883,7 @@
         "name": "復興南路(中崙里)",
         "name_en": "Fuxing S. Rd. (Zhonglun Village)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "6992"
       },
@@ -2901,7 +2903,7 @@
         "name": "芝麻大廈",
         "name_en": "Zhima Building",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000237"
       },
@@ -2921,7 +2923,7 @@
         "name": "捷運南京復興站",
         "name_en": "MRT Nanjing Fuxing Station",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "20258"
       },
@@ -2941,7 +2943,7 @@
         "name": "南京敦化路口(小巨蛋)",
         "name_en": "Nanjing & Dunhua Intersection (Taipei Arena)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "50001"
       },
@@ -2961,7 +2963,7 @@
         "name": "臺北小巨蛋",
         "name_en": "Taipei Arena",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "13105"
       },
@@ -2981,7 +2983,7 @@
         "name": "長庚醫院",
         "name_en": "Chang-Gung Memorial Hospital",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1544"
       },
@@ -3001,7 +3003,7 @@
         "name": "富錦街口",
         "name_en": "Fujin St. Entrance",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1580"
       },
@@ -3021,7 +3023,7 @@
         "name": "民權東路口",
         "name_en": "Minquan E. Rd. Entrance",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "4158"
       },
@@ -3041,7 +3043,7 @@
         "name": "中華航空",
         "name_en": "China Airlines",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1496"
       },
@@ -3061,7 +3063,7 @@
         "name": "民權公園",
         "name_en": "Minquan Park",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1511"
       },
@@ -3081,7 +3083,7 @@
         "name": "民權國小",
         "name_en": "Minquan Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1514"
       },
@@ -3101,7 +3103,7 @@
         "name": "三民國小",
         "name_en": "Sanmin Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "8671"
       },
@@ -3121,7 +3123,7 @@
         "name": "民權大橋",
         "name_en": "Minquan Bridge",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1017"
       },
@@ -3141,7 +3143,7 @@
         "name": "時報廣場",
         "name_en": "China Times Daily News Square",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1077"
       },
@@ -3161,7 +3163,7 @@
         "name": "三民國中",
         "name_en": "Sanmin Junior High School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "966"
       },
@@ -3181,7 +3183,7 @@
         "name": "內湖行政大樓",
         "name_en": "Neihu Admin. Building",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "991"
       },
@@ -3201,7 +3203,7 @@
         "name": "國防醫學中心",
         "name_en": "National Defense Medical Center",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "339"
       },
@@ -3221,7 +3223,7 @@
         "name": "三總內湖站(急診部)",
         "name_en": "Tri-Service General Hospital (ER)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "4996"
       },
@@ -3241,7 +3243,7 @@
         "name": "臺北市網球中心",
         "name_en": "Taipei Tennis Center",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1081"
       },
@@ -3261,7 +3263,7 @@
         "name": "民權東路六段(民權敦品)",
         "name_en": "Minquan E. Rd. Sec. 6 (Minquan Dunpin)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1019"
       },
@@ -3281,7 +3283,7 @@
         "name": "民權隧道二",
         "name_en": "Minquan Tunnel 2",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1024"
       },
@@ -3301,7 +3303,7 @@
         "name": "民權隧道",
         "name_en": "Minquan Tunnel",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "149"
       },
@@ -3321,7 +3323,7 @@
         "name": "捷運葫洲站(康寧大學)",
         "name_en": "MRT Huzhou Sta. (University of Kang Ning)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165606698"
       },
@@ -3341,7 +3343,7 @@
         "name": "明湖國小(公共電視台)",
         "name_en": "Minghu Elementary School (PTS)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1049"
       },
@@ -3361,7 +3363,7 @@
         "name": "五分社區",
         "name_en": "Wufen Community",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "986"
       },
@@ -3381,7 +3383,7 @@
         "name": "東湖國小",
         "name_en": "Donghu Elementary School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "8530"
       },
@@ -3401,7 +3403,7 @@
         "name": "東湖社區",
         "name_en": "Donghu Community",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1044"
       },
@@ -3421,7 +3423,7 @@
         "name": "康樂街",
         "name_en": "Kangle St.",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000734"
       },
@@ -3441,7 +3443,7 @@
         "name": "東湖國中",
         "name_en": "Donghu Junior High School",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000677"
       },
@@ -3461,7 +3463,7 @@
         "name": "五分埤",
         "name_en": "Wufenpi",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000211"
       },
@@ -3481,7 +3483,7 @@
         "name": "康湖隧道口(白馬山莊)",
         "name_en": "Kanghu Tunnel(White Horse Villa)",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "50445"
       },
@@ -3501,7 +3503,7 @@
         "name": "忠三街口",
         "name_en": "Zhong 3rd St. Entrance",
         "line": "903",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000212"
       },

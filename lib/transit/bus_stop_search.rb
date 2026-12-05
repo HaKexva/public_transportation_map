@@ -143,6 +143,8 @@ module Transit
         "name_en" => stop.name_en.presence,
         "place" => place(stop, english),
         "city" => city_label(stop.cities.first),
+        "district" => district_name(stop, english),
+        "area" => area_label(stop, english),
         "city_id" => stop.cities.first,
         "city_ids" => stop.cities,
         "lat" => stop.lat,
@@ -172,6 +174,38 @@ module Transit
 
     def localized(zh, en, english)
       english && en.present? ? en : zh
+    end
+
+    # Township/district from the stop's position (zh only; no English names bundled).
+    def town_for(stop, english)
+      return if english
+
+      Transit::TownLookup.find(stop.lat, stop.lon)
+    end
+
+    def district_name(stop, english)
+      town_for(stop, english)&.name
+    end
+
+    # "嘉義市西區" like place results; falls back to the plain city label.
+    def area_label(stop, english)
+      town_for(stop, english)&.label || city_label(stop.cities.first)
+    end
+
+    # Township/district from the stop's position (zh only; no English names bundled).
+    def town_for(stop, english)
+      return if english
+
+      Transit::TownLookup.find(stop.lat, stop.lon)
+    end
+
+    def district_name(stop, english)
+      town_for(stop, english)&.name
+    end
+
+    # "嘉義市西區" like place results; falls back to the plain city label.
+    def area_label(stop, english)
+      town_for(stop, english)&.label || city_label(stop.cities.first)
     end
 
     def city_label(city_id)

@@ -112,6 +112,51 @@ class ScheduleSnapshotTest < ActiveSupport::TestCase
     assert_equal [], payload[:routes]
   end
 
+  test "falls back to headway when trips only have a single stop" do
+    route = TransitRoute.create!(
+      system_id: "taipei_metro",
+      route_id: "test_board_line",
+      name: "測試站牌線",
+      line_ref: "BD",
+      color: "#007EC7",
+      geojson_path: "/geojson/does-not-exist.geojson"
+    )
+    %w[BD01 BD02 BD03].each_with_index do |ref, index|
+      TransitRouteStation.create!(
+        transit_route: route,
+        station_ref: ref,
+        name: "板#{index + 1}",
+        stop_sequence: index + 1,
+        direction: TransitRoute::DIRECTION_BOTH
+      )
+    end
+    trip = ScheduleTrip.create!(
+      schedule_dataset: @dataset,
+      transit_route: route,
+      service_calendar: @calendar,
+      direction: "outbound",
+      train_number: "BD-1",
+      destination_name: "板3"
+    )
+    add_stop(trip, "BD01", "08:00", "08:00", 1)
+    HeadwayRule.create!(
+      schedule_dataset: @dataset,
+      transit_route: route,
+      service_calendar: @calendar,
+      direction: "outbound",
+      starts_at: parse_clock("08:00"),
+      ends_at: parse_clock("09:00"),
+      interval_seconds: 600
+    )
+
+    payload = Transit::ScheduleSnapshot.new(date: Date.new(2026, 8, 4), route_ids: [ "test_board_line" ]).call
+    trips = payload[:routes].first[:trips]
+
+    assert trips.any?
+    assert_equal "headway_estimate", trips.first[:position_source]
+    assert_operator trips.first[:path].length, :>=, 2
+  end
+
   private
 
   def add_stop(trip, ref, arrival, departure, sequence)

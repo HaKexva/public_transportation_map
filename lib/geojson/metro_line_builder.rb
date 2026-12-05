@@ -132,7 +132,8 @@ module Geojson
           network: @line.network_name,
           ref: @line.ref,
           osm_relations: @line.relation_ids,
-          osm_ways: @line.slug == "taoyuan_airport_skytrain" ? SKYTRAIN_TRACKS.map { |t| t[:way_id] } : @line.way_ids
+          osm_ways: @line.slug == "taoyuan_airport_skytrain" ? SKYTRAIN_TRACKS.map { |t| t[:way_id] } : @line.way_ids,
+          **ferry_operator_properties
         }.compact,
         features: @route_features + station_features(stations)
       }
@@ -208,6 +209,7 @@ module Geojson
         if fallback_piers.length >= 2
           coords = fallback_piers.map { |pier| [ pier[:lon].to_f, pier[:lat].to_f ] }
           features = [ route_feature(coords, branch_index: 0, relation_index: 0) ]
+          @ferry_pier_fallback = true
         end
       end
 
@@ -253,6 +255,11 @@ module Geojson
 
     # Forward/back OSM relations describe the same track; keep one LineString per line.
     def build_single_track_route_features
+      if (coords = ferry_fallback_track_coordinates)
+        @ferry_channel_redraw = true
+        return [ route_feature(coords, branch_index: 0, relation_index: 0) ]
+      end
+
       route_features = []
       coordinates = if @line.slug == "airport_mrt"
         airport_mrt_centerline_coordinates
@@ -286,7 +293,12 @@ module Geojson
     end
 
     def stitch_other_way_routes?
-      %w[other sugar_railway ferry].include?(@line.system_id) && @line.way_ids.length > 5
+      return false unless %w[other sugar_railway ferry].include?(@line.system_id)
+
+      # Ferry catalogs often publish 2–4 short harbor/lake segments that should
+      # become one corridor; sugar/other keep the old >5 threshold.
+      threshold = @line.system_id == "ferry" ? 2 : 5
+      @line.way_ids.length >= threshold
     end
 
     # Greedily merge fragmented OSM ways into continuous corridor LineStrings.
@@ -1808,12 +1820,60 @@ module Geojson
       fallback ? [ fallback ] : []
     end
 
+    # Ferry operator + region come from the schedule catalog (mirrors the
+    # manifest writer). Bus GeoJSON embeds its operator in the same top-level block.
+    def ferry_operator_properties
+      return {} unless @line.system_id.to_s == "ferry"
+
+      props = Transit::FerryScheduleCatalog.operator(@line.slug) || {}
+      region = Transit::FerryScheduleCatalog.region(@line.slug)
+      return props unless region
+
+      props.merge(region)
+    end
+
+    FERRY_FALLBACK_TRACK_NOTES = {
+      "tamsui_left_bank_ferry" =>
+        "Redrawn mid-channel geometry for 淡水－八里左岸 (OSM ways 722558479/722558480 cut inland; fisherman approach from way 722558475).",
+      "kw2_cijin_ferry" =>
+        "棧貳庫－旗津 only; trimmed OSM way 598234481 to drop the 鼓山 leg.",
+      "sun_moon_lake_ferry" =>
+        "日月潭環湖 水社→玄光→伊達邵→水社 (OSM lake ways stitched as a triangle, not a crossing X; 朝霧 omitted)."
+    }.freeze
+
+    def ferry_fallback_track_coordinates
+      return nil unless FERRY_FALLBACK_TRACK_NOTES.key?(@line.slug)
+
+      path = Rails.root.join("lib/geojson/fallback_tracks/#{@line.slug}.json")
+      return nil unless path.exist?
+
+      payload = JSON.parse(path.read)
+      coords = payload["coordinates"] || payload
+      return nil unless coords.is_a?(Array) && coords.length >= 2
+
+      coords.map { |point| [ point[0].to_f, point[1].to_f ] }
+    end
+
     def geometry_source_note
+      if @ferry_pier_fallback
+        return "Pier-to-pier fallback geometry (no OSM ferry way matched). © OpenStreetMap contributors, ODbL."
+      end
+
+      if @ferry_channel_redraw && (note = FERRY_FALLBACK_TRACK_NOTES[@line.slug])
+        return "#{note} © OpenStreetMap contributors, ODbL."
+      end
+
       parts = []
       parts << "route relations #{@line.relation_ids.join(', ')}" if @line.relation_ids.any?
       parts << "ways #{@line.way_ids.join(', ')}" if @line.way_ids.any?
 
-      note = parts.any? ? "Track geometry from OpenStreetMap #{parts.join(' and ')}." : "Track geometry from OpenStreetMap ways #{SKYTRAIN_TRACKS.map { |t| t[:way_id] }.join(', ')} (with fallbacks)."
+      note = if parts.any?
+        "Track geometry from OpenStreetMap #{parts.join(' and ')}."
+      elsif @line.slug == "taoyuan_airport_skytrain"
+        "Track geometry from OpenStreetMap ways #{SKYTRAIN_TRACKS.map { |t| t[:way_id] }.join(', ')} (with fallbacks)."
+      else
+        "Track geometry from OpenStreetMap."
+      end
       "#{note} © OpenStreetMap contributors, ODbL."
     end
 

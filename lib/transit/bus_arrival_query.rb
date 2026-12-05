@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Transit
-  # Live / near-live bus arrivals from TDX EstimatedTimeOfArrival (N1).
+  # Live / near-live bus arrivals: 大臺北 from keyless GetEstimateTime.gz,
+  # other cities from TDX EstimatedTimeOfArrival (N1).
   class BusArrivalQuery
     CLOCK_ZONE = ActiveSupport::TimeZone["Taipei"]
     MAX_ROWS = 40
@@ -22,7 +23,7 @@ module Transit
     # ever returns the clicked route.
     # stop_uids pins the board to one stop group (every route's StopUID at it),
     # so same-name groups across the street don't bleed into each other.
-    def initialize(city_id:, stop_uid:, route_name: nil, stop_name: nil, route_names: nil, city_ids: nil, stop_uids: nil, client: nil)
+    def initialize(city_id:, stop_uid:, route_name: nil, stop_name: nil, route_names: nil, city_ids: nil, stop_uids: nil, client: nil, blob_fetcher: nil, route_index: nil, routes: nil)
       @city = Geojson::BusCatalog.find(city_id)
       @stop_uids = Array(stop_uids).map { |uid| uid.to_s.strip }.reject(&:blank?).uniq.first(60)
       @stop_uid = stop_uid.to_s.strip.presence || @stop_uids.first.to_s
@@ -31,11 +32,19 @@ module Transit
       @route_names = Array(route_names).map { |name| name.to_s.strip }.reject(&:blank?).uniq
       @extra_cities = Array(city_ids).filter_map { |id| Geojson::BusCatalog.find(id) }
       @client = client || Transit::TdxClient.new
+      @blob_fetcher = blob_fetcher
+      @route_index = route_index
+      @routes = routes
     end
 
     def call
       return empty_payload(error: "missing_stop") if @stop_uid.blank?
       return empty_payload(error: "unknown_city") unless @city
+
+      if blob_board?
+        return blob_call
+      end
+
       return empty_payload(error: "tdx_unconfigured") unless @client.configured?
 
       result = Transit::StaleCache.fetch(cache_key, expires_in: CACHE_TTL, stale_for: STALE_TTL) { fetch_rows }
@@ -56,6 +65,79 @@ module Transit
     end
 
     private
+
+    def blob_board?
+      board_cities.any? { |city| BusBlobEta.enabled?(city.id) }
+    end
+
+    def blob_call
+      rows = []
+      board_cities.each do |city|
+        part = blob_rows_for(city)
+        return empty_payload(error: @blob_error) if part.nil?
+
+        rows.concat(part)
+      end
+
+      arrivals = rows.filter_map { |row| serialize(row) }
+        .sort_by { |row| [ row[:sort_seconds], row[:route_name].to_s, row[:direction].to_i ] }
+        .first(MAX_ROWS)
+
+      payload = {
+        at: CLOCK_ZONE.now.iso8601,
+        city_id: @city.id,
+        stop_uid: @stop_uid,
+        arrivals: arrivals
+      }
+      payload[:stale] = true if @blob_stale
+      payload
+    end
+
+    def blob_rows_for(city)
+      return [] unless BusBlobEta.enabled?(city.id)
+
+      feed = BusBlobEta.rows(city.id, blob_fetcher: @blob_fetcher)
+      @blob_stale = true if feed[:stale]
+      if feed[:rows].nil?
+        @blob_error = feed[:error].presence || "blob_unavailable"
+        return nil
+      end
+
+      wanted = wanted_stop_ids
+      index = route_index_for(city)
+      routes = routes_by_app_id
+
+      feed[:rows].filter_map do |bus|
+        next unless wanted.include?(bus["StopID"].to_s)
+
+        app_id = index[bus["RouteID"].to_s]
+        route = app_id && routes[app_id]
+        name = route&.dig("ref").presence || route&.dig("name")
+        next if @route_name && name != @route_name
+        next if @route_names.any? && name.present? && !@route_names.include?(name)
+
+        BusBlobEta.to_tdx_row(bus, city_id: city.id, route_name: name, route_uid: app_id)
+      end
+    end
+
+    def wanted_stop_ids
+      uids = group_board? ? @stop_uids : [ @stop_uid ]
+      uids.map { |uid| BusBlobEta.numeric_stop_id(uid) }.reject(&:blank?).to_set
+    end
+
+    def route_index_for(city)
+      @route_index || BusFleet.route_index([ city.id ])
+    end
+
+    def routes_by_app_id
+      @routes_by_app_id ||= begin
+        source = @routes.nil? ? Array(RouteCatalog.manifest["bus"]) : Array(@routes)
+        source.each_with_object({}) do |route, map|
+          id = route["id"].to_s
+          map[id] = route if id.present?
+        end
+      end
+    end
 
     def cache_key
       [ "bus_arrivals/v3", @city.id, @stop_uid, @route_name, @stop_name, @route_names.sort, board_cities.map(&:id), @stop_uids.sort ]
@@ -146,7 +228,10 @@ module Transit
       status_code = row["StopStatus"]
       status = StopStatus[status_code.to_i] || :unknown
       seconds = estimate.nil? ? nil : estimate.to_i
-      return if seconds.nil? && status == :no_service
+      next_bus = clock(row["NextBusTime"])
+      # Keep status-only rows (末班已過 / 今日停駛 / 尚未發車) so the board
+      # can name the reason instead of dropping them into a blank "—".
+      return if seconds.nil? && next_bus.blank? && ![ 1, 2, 3, 4 ].include?(status_code.to_i)
 
       route_name = zh_name(row["RouteName"]).presence || row["RouteName"].to_s
       destination = zh_name(row["DestinationStopName"]).presence ||
@@ -161,9 +246,18 @@ module Transit
         estimate_minutes: seconds.nil? ? nil : (seconds / 60.0).round(1),
         stop_status: status_code,
         status: status.to_s,
+        next_bus_time: next_bus,
         plate: row["PlateNumb"].presence,
         sort_seconds: seconds.nil? ? 1_000_000 + status_code.to_i : [ seconds, 0 ].max
-      }
+      }.compact
+    end
+
+    def clock(value)
+      return if value.blank?
+
+      Time.iso8601(value.to_s).in_time_zone(CLOCK_ZONE).strftime("%H:%M")
+    rescue ArgumentError
+      nil
     end
 
     def zh_name(value)

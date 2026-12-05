@@ -68,4 +68,16 @@ class TransitBusFleetTest < ActiveSupport::TestCase
   test "has no summary before any bus is seen" do
     assert_nil Transit::BusFleet.summary("taipei_307")
   end
+
+  test "sibling_app_ids includes campus variants that share a ref" do
+    routes = [
+      { "id" => "taipei_0_base", "city_id" => "Taipei", "ref" => "0東" },
+      { "id" => "taipei_0_campus", "city_id" => "Taipei", "ref" => "0東" },
+      { "id" => "taipei_other", "city_id" => "Taipei", "ref" => "307" }
+    ]
+
+    siblings = Transit::BusFleet.sibling_app_ids("Taipei", [ "taipei_0_campus" ], routes:)
+
+    assert_equal %w[taipei_0_base taipei_0_campus].sort, siblings.sort
+  end
 end

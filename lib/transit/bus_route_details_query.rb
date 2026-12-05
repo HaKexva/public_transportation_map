@@ -17,6 +17,8 @@ module Transit
       1 => "adult", 2 => "student", 3 => "child", 4 => "senior",
       5 => "disabled", 6 => "disabled_child", 7 => "disabled_companion", 8 => "group", 9 => "military"
     }.freeze
+    # TicketType 1 = 一般票／投幣, 3 = 電子票證／刷卡 (學生／軍警刷卡較便宜).
+    TICKET_PAYMENTS = { 1 => "cash", 3 => "card" }.freeze
 
     def initialize(route_id:, route: nil)
       @route = route || RouteCatalog.find(route_id.to_s)
@@ -248,12 +250,13 @@ module Transit
     end
 
     def fare_prices(fares)
-      fares.select { |price| price["TicketType"].to_i == 1 }
-        .filter_map { |price|
-          label = FARE_CLASSES[price["FareClass"].to_i]
-          { fare_class: label, price: price["Price"].to_i } if label && price["Price"].to_i >= 0
-        }
-        .uniq { |price| price[:fare_class] }
+      fares.filter_map { |price|
+        payment = TICKET_PAYMENTS[price["TicketType"].to_i]
+        label = FARE_CLASSES[price["FareClass"].to_i]
+        next unless payment && label && price["Price"].to_i >= 0
+
+        { fare_class: label, payment: payment, price: price["Price"].to_i }
+      }.uniq { |price| [ price[:fare_class], price[:payment] ] }
     end
 
     def clock(value)

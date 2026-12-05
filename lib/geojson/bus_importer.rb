@@ -225,6 +225,10 @@ module Geojson
       "616經黎明" => { label: "繞駛黎明技術學院", main_label: "不繞駛黎明技術學院" },
       # eBus 部分班次經天母國中; TDX SubRouteName is 「紅19經天母國中」.
       "紅19經天母國中" => { label: "繞駛天母國中", main_label: "本線" },
+      # eBus 部分班次經環南市場（僅往程）; TDX SubRouteName is 「藍28經環南市場」.
+      "藍28經環南市場" => { label: "繞駛環南市場", main_label: "本線" },
+      # eBus 平日 07:00 往程繞駛光復國小與光復國中（現光復高中）; TDX 「藍33繞」.
+      "藍33繞" => { label: "繞駛光復國中小", main_label: "本線" },
       # eBus 部分班次繞駛臺北港行政大樓; TDX 「紅22台北港去／返」(車機 rows ignored).
       "紅22台北港去" => { label: "繞駛台北港", main_label: "本線" },
       "紅22台北港返" => { label: "繞駛台北港", main_label: "本線" },
@@ -289,6 +293,26 @@ module Geojson
       "596崑崙里" => { label: "只到崑崙里" },
       # eBus ①原行駛路線 ②桃園酒廠發至返程桃園酒廠 — short turn skips 體育大學端.
       "967桃園酒廠" => { label: "桃園酒廠發車" },
+      # 綠9耕莘／北新國小: plain from 大香山; 大千豪景 short turns start mid-route.
+      "綠9耕莘大千豪景" => { label: "大千豪景發車", main_label: "大香山發車" },
+      "綠9北新國小大千豪景" => { label: "大千豪景發車", main_label: "大香山發車" },
+      # TDX 「綠11經公訓正門」／「綠11不經公訓正門」(no bare 綠11 SubRoute).
+      "綠11經公訓正門" => { label: "繞駛公訓正門", main_label: "不經公訓正門" },
+      # eBus 部分班次經指南實小（返程水鋼琴社區迴路）; TDX 「棕5經指南」.
+      "棕5經指南" => { label: "繞駛指南實小", main_label: "本線" },
+      # eBus 部分班次經康寧大學／康寧天闊; TDX 「小1區經康寧」.
+      "小1區經康寧" => { label: "繞駛康寧大學", main_label: "本線" },
+      # eBus 預約繞駛美堤碼頭; parent SubRoute 「棕20預約公車」(sibling route 棕20預).
+      "棕20預約公車" => { label: "繞駛美堤碼頭", main_label: "本線" },
+      # TDX 「棕21不經政大御花園」(政大一)／「棕21經政大御花園」(兆如安養中心).
+      "棕21經政大御花園" => { label: "兆如安養中心發車", main_label: "政大一發車" },
+      # eBus ①延駛環河公園; weekday 07:00／07:30 outbound from 環河公園 (TDX 「橘5延」).
+      "橘5延" => { label: "延駛環河公園", main_label: "本線" },
+      # eBus ①直行安一路 (TDX 「安坑1線直行安一路」); plain keeps the detour path.
+      "安坑1線直行安一路" => { label: "直行安一路", main_label: "本線" },
+      # eBus 五城端部分班次繞建安國小再回五城 (TDX 「安坑5線去延／返延」).
+      "安坑5線去延" => { label: "繞駛建安國小", main_label: "本線" },
+      "安坑5線返延" => { label: "繞駛建安國小", main_label: "本線" },
       # eBus ①941區: weekday 06:50 outbound only to 捷運大坪林站; return empty.
       "941區" => { label: "只到捷運大坪林站" },
       "249繞崁頂" => { label: "不繞崁頂" },
@@ -297,7 +321,10 @@ module Geojson
       "521不經三總" => { label: "不繞駛三總" },
       "藍20不經三總" => { label: "不繞駛三總" }
     }.freeze
-    NAMED_LABEL_PATTERN = /繞駛|繞經|延駛|\A不繞|\A不經|\A返程|\A本線|\A正線\z|\A往|\A只到|\A正新|\A新[民春]\z|\A延和路\z|\A海山拖吊場\z|\A低地板\z|\A非低地板\z|\A寵物公車\z|\A金瓜石\z|\A崁腳\z|\A北基新城\z|\A圳頭\z|\A貢寮衛生所\z|\A十分\z|\A十分寮\z|\A平溪\z|\A正德國中\z|\A直行|\A經正德|\A美術館發車\z|\A鶯歌車站發車\z|\A桃園酒廠發車\z|\A青潭\z|\A大崎腳\z|\A國家新都\z|\A海洋都心\z/
+    # 本線 is the default path: never shown as （本線） / (Main Line) and never
+    # hashed into the slug (sibling detours keep their own labels).
+    UNLABELED_VIA_LABELS = %w[本線].freeze
+    NAMED_LABEL_PATTERN = /繞駛|繞經|延駛|\A不繞|\A不經|\A返程|\A本線|\A正線\z|\A往|\A只到|\A正新|\A新[民春]\z|\A延和路\z|\A海山拖吊場\z|\A低地板\z|\A非低地板\z|\A寵物公車\z|\A金瓜石\z|\A崁腳\z|\A北基新城\z|\A圳頭\z|\A貢寮衛生所\z|\A十分\z|\A十分寮\z|\A平溪\z|\A正德國中\z|\A直行|\A經正德|\A美術館發車\z|\A鶯歌車站發車\z|\A桃園酒廠發車\z|\A大香山發車\z|\A大千豪景發車\z|\A政大一發車\z|\A兆如安養中心發車\z|\A捷運新店站發車\z|\A青潭\z|\A大崎腳\z|\A國家新都\z|\A海洋都心\z|\A假日動線\z/
     # A separate TDX route that is really one variant of a parent ref.
     # 657延 runs via 延和路; tdx_ref keeps its own timetable.
     # 790漁港 is the weekday detour via 龜吼漁港 (plain 790 skips it).
@@ -314,11 +341,22 @@ module Geojson
       # (新埔↔榮華). Full 982直達 continues to 大坪林 (one weekday trip each way).
       "982直達新埔線" => { ref: "982直達", label: "只到新埔站", tdx_ref: "982直達新埔線" },
       # Sibling of 紅37; skips 勤家捷奏／龍騰／鳳翔 for 海洋都心社區.
-      "紅37行經海洋都心社區" => { ref: "紅37", label: "繞駛海洋都心", main_label: "國家新都", tdx_ref: "紅37行經海洋都心社區" }
+      "紅37行經海洋都心社區" => { ref: "紅37", label: "繞駛海洋都心", main_label: "國家新都", tdx_ref: "紅37行經海洋都心社區" },
+      # TDX sibling route with no published shape; eBus 預約繞駛美堤碼頭班次.
+      "棕20預" => { ref: "棕20", label: "繞駛美堤碼頭", main_label: "本線", tdx_ref: "棕20預" },
+      # TDX OD title 「三峽-捷運永寧站」; board / eBus is 916跳蛙 (outbound-only).
+      "三峽-捷運永寧站" => { ref: "916跳蛙", tdx_ref: "三峽-捷運永寧站" }
     }.freeze
     # Outbound×inbound path pairs published as separate 去/返 SubRoutes.
     # 595's 新民／新春 streets can be mixed across the round trip.
     PATH_PAIR_VARIANTS = {
+      # 苗栗高鐵快捷：全程 101；北段 101A；南段 101B；TDX 101C = 101A 繞駛育達科大。
+      "101" => [
+        { label: "本線", outbound: "101", inbound: "101", ref: "101" },
+        { label: "本線", outbound: "101A", inbound: "101A", ref: "101A" },
+        { label: "本線", outbound: "101B", inbound: "101B", ref: "101B" },
+        { label: "繞駛育達科大", outbound: "101C", inbound: "101C", ref: "101A" }
+      ],
       "595" => [
         { label: "新民", outbound: "595新民去", inbound: "595新民返" },
         { label: "新春", outbound: "595新春去", inbound: "595新春返" },
@@ -351,6 +389,24 @@ module Geojson
       "791" => [
         { label: "正線", outbound: "791國家新城", inbound: "791福隆" },
         { label: "延駛馬崗", outbound: "791延國家新城", inbound: "791延福隆" }
+      ],
+      # 本線 三峽一站↔捷運橫溪站; 假日部分班次延駛客家文化園區正門.
+      # Without the split, primary_subroute_rows keeps the longer holiday path.
+      "三鶯2線(原812)" => [
+        { label: "本線", outbound: "三鶯2線三峽-捷運橫溪站", inbound: "三鶯2線三峽-捷運橫溪站" },
+        { label: "延駛客家文化園區", outbound: "三鶯2線客家文化園區正門-捷運橫溪站", inbound: "三鶯2線客家文化園區正門-捷運橫溪站" }
+      ],
+      # eBus 例假日市民廣場管制: 去程改停聯合報、不停市政府(市府)
+      # (TDX 「仁愛幹線(板橋發車)假日」; 南港發車／半 同站序不另建).
+      "仁愛幹線" => [
+        { label: "本線", outbound: "仁愛幹線(板橋發車)", inbound: "仁愛幹線(板橋發車)" },
+        { label: "假日動線", outbound: "仁愛幹線(板橋發車)假日", inbound: "仁愛幹線(板橋發車)假日" }
+      ],
+      # eBus ①③ 混搭單向、④調度站發車經安康路至新店站、②捷運新店站發車不經安康.
+      # 混搭與④／②同形不另建.
+      "南環幹線" => [
+        { label: "安康路", outbound: "南環幹線調度站發車", inbound: "南環幹線調度站發車" },
+        { label: "捷運新店站發車", outbound: "南環幹線捷運新店站發車", inbound: "南環幹線捷運新店站發車" }
       ],
       # eBus 「①直行中山北路 ②經正德國中」— two full paths, not a mix-and-match.
       # Plain 872 (NWT16627) is a separate route via 淡海／後洲.
@@ -401,6 +457,11 @@ module Geojson
       "716(台灣好行-皇冠北海岸線)" => {
         "zh" => "5–10月每日；11–4月僅假日",
         "en" => "Daily May–Oct; weekends & holidays Nov–Apr"
+      },
+      # eBus / 大南：1645 僅泉源國小上課期間；例假日及寒暑假停駛.
+      "小26" => {
+        "zh" => "16:45 班次僅於泉源國小上課期間行駛（例假日及寒暑假停駛）",
+        "en" => "16:45 trip runs only on Quanyuan Elementary school days (no service on weekends, holidays, or school breaks)"
       }
     }.freeze
     # Capital Bus 「預約公車」side SubRoutes (and sibling TDX `…預` routes with
@@ -681,13 +742,17 @@ module Geojson
       detour = route["_import_detour"].to_s
       # 903 / 521 / 藍20: keep the skip on the bare slug (with 福華商場) and put
       # the 經三總 campus path on the same _1652fe7623 sibling timed detours use.
-      if detour == HOSPITAL_SKIP_LABEL
+      if detour == HOSPITAL_SKIP_LABEL || unlabeled_via_label?(detour)
         detour = ""
       elsif route["_import_blank_sub"] && hospital_skip_split_route?(route)
         detour = CAMPUS_DETOUR_LABEL
       end
       detour_slug = Digest::SHA1.hexdigest(detour)[0, 10] if detour.present?
       [ city.id.underscore, ref, via_slug, detour_slug ].compact_blank.join("_")
+    end
+
+    def self.unlabeled_via_label?(via)
+      UNLABELED_VIA_LABELS.include?(via.to_s)
     end
 
     def self.hospital_skip_split_route?(route)
@@ -704,6 +769,10 @@ module Geojson
       "本線" => "Main Line",
       "美術館發車" => "from Art Museum",
       "鶯歌車站發車" => "from Yingge Station",
+      "大香山發車" => "from Great Xiangshan",
+      "大千豪景發車" => "from Daqian Haojing",
+      "政大一發車" => "from National Chengchi U. 1",
+      "兆如安養中心發車" => "from Zhaoru Nursing Center",
       "繞駛三民路" => "detour via Sanmin Rd.",
       "繞駛三民路、不經黎明" => "detour via Sanmin Rd., skips Lee-Ming Institute of Technology",
       "不經黎明、不繞三民路" => "skips Lee-Ming Institute of Technology and Sanmin Rd.",
@@ -730,6 +799,21 @@ module Geojson
       "文化大學" => "Chinese Culture University",
       "繞駛天母國中" => "detour via Tianmu Junior High School",
       "天母國中" => "Tianmu Junior High School",
+      "繞駛公訓正門" => "detour via Civil Service Training Institute Main Gate",
+      "不經公訓正門" => "skips Civil Service Training Institute Main Gate",
+      "公訓正門" => "Civil Service Training Institute Main Gate",
+      "繞駛指南實小" => "detour via Zhinan Experimental Elementary School",
+      "指南實小" => "Zhinan Experimental Elementary School",
+      "繞駛康寧大學" => "detour via University of Kang Ning",
+      "康寧大學" => "University of Kang Ning",
+      "繞駛育達科大" => "detour via Yu Da University of Science and Technology",
+      "育達科大" => "Yu Da University of Science and Technology",
+      "繞駛美堤碼頭" => "detour via Meiti Pier",
+      "美堤碼頭" => "Meiti Pier",
+      "繞駛環南市場" => "detour via Huannan Market",
+      "環南市場" => "Huannan Market",
+      "繞駛光復國中小" => "detour via Guangfu Elementary & Junior High",
+      "光復國中小" => "Guangfu Elementary & Junior High",
       "繞駛台北港" => "detour via Taipei Port",
       "台北港" => "Taipei Port",
       "不經漁人碼頭" => "skips Fisherman's Wharf",
@@ -780,6 +864,13 @@ module Geojson
       "延駛馬崗" => "extended to Magang",
       "馬崗" => "Magang",
       "延駛石碇" => "extended to Shiding",
+      "延駛環河公園" => "extended to Huanhe Park",
+      "環河公園" => "Huanhe Park",
+      "延駛客家文化園區" => "extended to Hakka Museum",
+      "假日動線" => "Holiday Routing",
+      "安康路" => "Ankang Rd.",
+      "捷運新店站發車" => "from MRT Xindian Station",
+      "客家文化園區" => "Hakka Museum",
       "石碇" => "Shiding",
       "阿南坑、貴興路" => "Anankeng & Guixing Rd.",
       "繞駛阿南坑、貴興路" => "detour via Anankeng & Guixing Rd.",
@@ -798,6 +889,10 @@ module Geojson
       "正德國中" => "Zhengde Junior High",
       "直行中山北路" => "Zhongshan N. Rd. (straight)",
       "中山北路" => "Zhongshan N. Rd.",
+      "直行安一路" => "An 1st Rd. (straight)",
+      "安一路" => "An 1st Rd.",
+      "繞駛建安國小" => "detour via Jian'an Elementary School",
+      "建安國小" => "Jian'an Elementary School",
       "延駛淡水商工" => "extended to Tamsui Vocational High School",
       "淡水商工" => "Tamsui Vocational High School",
       "繞駛台北灣社區" => "detour via Taipei Bay Community",
@@ -916,27 +1011,32 @@ module Geojson
     # ActiveSupport parameterize strips Han characters, so 紅32 and 32 both
     # become "32". Map common Taipei/New Taipei tokens before slugifying.
     REF_TOKEN_MAP = {
-      "內科" => "neike",
+      "內科" => "nh",
+      "南軟" => "nk",
+      "安坑" => "k",
       "專車" => "zhuanche",
-      "通勤" => "tongqin",
-      "幹線" => "ganxian",
+      "通勤" => "cb",
+      "幹線" => "ml",
       "先導" => "xiandao",
       "快速" => "kuaisu",
-      "跳蛙" => "tiaowa",
+      "跳蛙" => "jumpfrog",
       "貓空" => "maokong",
-      "市民" => "shimin",
-      "紅" => "hong",
-      "藍" => "lan",
-      "綠" => "lu",
-      "棕" => "zong",
-      "橘" => "ju",
-      "桔" => "ju",
+      "市民" => "m",
+      # Metro line codes (板南 BL / 淡水信義 R / 松山新店 G / 中和 O / 文湖 BR).
+      "紅" => "r",
+      "藍" => "bl",
+      "綠" => "g",
+      "棕" => "br",
+      "橘" => "o",
+      "桔" => "o",
       "黃" => "huang",
-      "小" => "xiao",
+      "小黃" => "xiaohuang",
+      "小" => "s",
       "副" => "sub"
     }.freeze
 
-    # Legacy slug tokens: 區 was "qu", 副 was "fu". Keep finders / redirects working.
+    # Legacy slug tokens: 區 was "qu", 副 was "fu"; color pinyin → metro codes.
+    # Keep finders / redirects working.
     def self.modernize_variant_slug(slug)
       text = slug.to_s.dup
       text.gsub!(/_qu(?=_|-|\d|\.|\z)/, "_sh")
@@ -945,6 +1045,38 @@ module Geojson
       text.gsub!(/-fu(?=_|-|\d|\.|\z)/, "-sub")
       text.gsub!(/(?<=[\dA-Za-z])qu(?=_|-|\d|\.|\z)/, "sh")
       text.gsub!(/(?<=[\dA-Za-z])fu(?=_|-|\d|\.|\z)/, "sub")
+      # 內科 → nh (also 內科通勤專車 → nhcbzhuanche compounds).
+      text.gsub!("neike", "nh")
+      # 南軟 → nk (also 南軟通勤專車 → nkcbzhuanche compounds).
+      text.gsub!("nanruan", "nk")
+      # 通勤 → cb (tongqin / tongqing legacy).
+      text.gsub!("tongqing", "cb")
+      text.gsub!("tongqin", "cb")
+      # 安坑 → k (bus feeders only; never rewrite metro ankeng_lrt).
+      text.gsub!(/(?<![A-Za-z])ankeng(?!_lrt)(?=_|-|\d|\.|\z)/, "k")
+      # 跳蛙 → jumpfrog (do not touch place names like Niutiaowan).
+      text.gsub!(/(?<![A-Za-z])tiaowa(?![A-Za-z])/, "jumpfrog")
+      # 小 → s (never rewrite 小黃 xiaohuang or metro xiaobitan).
+      text.gsub!(/xiao(?!huang|bitan)/, "s")
+      # 市民 → m (市民小巴 → ms… compounds).
+      text.gsub!("shimin", "m")
+      # 幹線 → ml (including 幹線區 → mlsh compounds).
+      text.gsub!(/_ganxiansh(?=_|-|\d|\.|\z)/, "_mlsh")
+      text.gsub!(/(?<=[\dA-Za-z])ganxiansh(?=_|-|\d|\.|\z)/, "mlsh")
+      text.gsub!(/_ganxian(?=_|-|\d|\.|\z)/, "_ml")
+      text.gsub!(/(?<=[\dA-Za-z])ganxian(?=_|-|\d|\.|\z)/, "ml")
+      # Longer color tokens first so hong/zong/lan are not partially rewritten.
+      # Also allow …zongml / …hongml leftovers from 棕幹線-style names.
+      [
+        %w[zong br],
+        %w[hong r],
+        %w[lan bl],
+        %w[lu g],
+        %w[ju o]
+      ].each do |from, to|
+        text.gsub!(/_#{from}(?=_|-|\d|\.|\z|ml)/, "_#{to}")
+        text.gsub!(/(?<=[\dA-Za-z])#{from}(?=_|-|\d|\.|\z|ml)/, to)
+      end
       text
     end
 
@@ -1066,6 +1198,7 @@ module Geojson
         variant_via(route, distinguish_via:, unlabeled_via:) || intercity_detour_via(route) ||
           route["_import_detour"].presence || route["_import_main_label"]
       end
+      via = nil if self.class.unlabeled_via_label?(via)
       slug = route_slug(route, distinguish_via:, unlabeled_via:)
       operators = self.class.operators_for_route(route)
       operator = operators.first || {}
@@ -1480,7 +1613,7 @@ module Geojson
     end
 
     def display_name(ref, via)
-      return ref if via.blank?
+      return ref if via.blank? || self.class.unlabeled_via_label?(via)
 
       label = via.to_s.sub(/\A經/, "")
       return "#{ref}（#{label}）" if @city.kind == :intercity || label.match?(NAMED_LABEL_PATTERN)
@@ -1507,7 +1640,7 @@ module Geojson
 
     def named_with_via(base, ref, via)
       return if base.blank? && via.blank?
-      return base if via.blank?
+      return base if via.blank? || self.class.unlabeled_via_label?(via)
       return display_name(ref, via) if base.blank?
 
       label = via.to_s.sub(/\A經/, "")
@@ -1516,7 +1649,7 @@ module Geojson
 
     def named_with_via_en(base, ref, via)
       return if base.blank? && via.blank?
-      return base if via.blank?
+      return base if via.blank? || self.class.unlabeled_via_label?(via)
       return Geojson::BusNamesEn.name_en(display_name_en(ref, via), ref: ref, city_id: @city.id) if base.blank?
 
       label = self.class.variant_label_en(via.to_s.sub(/\A經/, ""))
@@ -1539,7 +1672,7 @@ module Geojson
     end
 
     def display_name_en(ref, via)
-      return ref if via.blank?
+      return ref if via.blank? || self.class.unlabeled_via_label?(via)
       return "#{ref} (#{VIA_EN[via]})" if VIA_EN.key?(via)
 
       if (detour = via.to_s[/\A(?:繞駛|繞經)(.+)\z/, 1])

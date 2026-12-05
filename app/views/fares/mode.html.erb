@@ -1,0 +1,42 @@
+<% content_for :title, "#{t("fare_lookup.modes.#{@mode}.name")} · #{t("fares.title")}" %>
+
+<div class="fare-layout fixed inset-0 flex flex-col overflow-hidden bg-background md:flex-row">
+<%= render Views::Fares::Sidebar.new %>
+
+<main class="fare-main min-h-0 min-w-0 flex-1 overflow-y-auto">
+<div
+  class="fare-page mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6"
+  data-controller="fare-lookup"
+  data-fare-lookup-mode-value="<%= @mode %>"
+  data-fare-lookup-steps-value="<%= @steps.to_json %>"
+  data-fare-lookup-choices-url-value="<%= api_fare_lookup_choices_path %>"
+  data-fare-lookup-quote-url-value="<%= api_fare_lookup_quote_path %>"
+  data-fare-lookup-labels-value="<%= t("fare_lookup").to_json %>"
+>
+  <header class="border-b border-border pb-4">
+    <%= link_to t("fare_lookup.back"), fare_path, class: "fare-back" %>
+    <h1 class="mt-1 text-xl font-semibold tracking-tight"><%= t("fare_lookup.modes.#{@mode}.name") %></h1>
+    <p class="mt-1 text-sm text-muted-foreground"><%= t("fare_lookup.modes.#{@mode}.hint") %></p>
+  </header>
+
+  <form class="grid gap-3 sm:grid-cols-2" data-action="submit->fare-lookup#prevent" novalidate>
+    <% @steps.each do |step| %>
+      <div class="fare-combo space-y-1.5" data-fare-lookup-target="field" data-step="<%= step %>">
+        <label class="text-xs font-medium text-muted-foreground" for="fare-step-<%= step %>"><%= t("fare_lookup.modes.#{@mode}.steps.#{step}") %></label>
+        <div class="fare-combo__box">
+          <input id="fare-step-<%= step %>" type="text" class="fare-select" role="combobox" autocomplete="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="fare-list-<%= step %>"
+                 placeholder="<%= t("fare_lookup.pick_search") %>" disabled
+                 data-fare-lookup-target="input"
+                 data-action="input->fare-lookup#filter focus->fare-lookup#open click->fare-lookup#open keydown->fare-lookup#key">
+          <ul id="fare-list-<%= step %>" class="fare-combo__list" role="listbox" hidden data-fare-lookup-target="list"></ul>
+        </div>
+      </div>
+    <% end %>
+  </form>
+
+  <p class="min-h-[1.25rem] text-sm" data-fare-lookup-target="status" aria-live="polite"></p>
+  <div class="space-y-3" data-fare-lookup-target="result" aria-live="polite"></div>
+</div>
+</main>
+</div>

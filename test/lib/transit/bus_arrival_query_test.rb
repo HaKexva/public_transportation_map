@@ -62,28 +62,63 @@ class TransitBusArrivalQueryTest < ActiveSupport::TestCase
     assert_equal "v2/Bus/EstimatedTimeOfArrival/InterCity", client.last_path
   end
 
-  test "station board lists every route serving the pole by stop name" do
-    client = FakeClient.new([
-      { "RouteName" => { "Zh_tw" => "8" }, "Direction" => 0, "EstimateTime" => 900, "StopStatus" => 0, "StopUID" => "NWT186099" },
-      { "RouteName" => { "Zh_tw" => "923" }, "Direction" => 1, "EstimateTime" => 300, "StopStatus" => 0, "StopUID" => "NWT1" },
-      { "RouteName" => { "Zh_tw" => "999" }, "Direction" => 0, "EstimateTime" => 60, "StopStatus" => 0, "StopUID" => "NWT2" }
-    ])
+  test "Greater Taipei stop board reads keyless GetEstimateTime blob" do
+    Rails.cache.clear
+    blob = {
+      "BusInfo" => [
+        { "RouteID" => 101, "StopID" => 186099, "EstimateTime" => "900", "GoBack" => "0" },
+        { "RouteID" => 102, "StopID" => 1, "EstimateTime" => "300", "GoBack" => "1" },
+        { "RouteID" => 103, "StopID" => 2, "EstimateTime" => "60", "GoBack" => "0" }
+      ]
+    }.to_json
 
     payload = Transit::BusArrivalQuery.new(
       city_id: "NewTaipei",
       stop_uid: "NWT186099",
-      stop_name: "捷運新店站(新店路)",
+      stop_uids: %w[NWT186099 NWT1],
       route_names: %w[8 923],
-      client: client
+      client: FakeClient.new([]),
+      blob_fetcher: ->(_feed, _file) { blob },
+      route_index: { "101" => "new_taipei_8", "102" => "new_taipei_923", "103" => "new_taipei_999" },
+      routes: [
+        { "id" => "new_taipei_8", "ref" => "8", "city_id" => "NewTaipei" },
+        { "id" => "new_taipei_923", "ref" => "923", "city_id" => "NewTaipei" },
+        { "id" => "new_taipei_999", "ref" => "999", "city_id" => "NewTaipei" }
+      ]
     ).call
 
     assert_equal %w[923 8], payload[:arrivals].map { |row| row[:route_name] }
-    assert_includes client.last_query["$filter"], "StopName/Zh_tw eq '捷運新店站(新店路)'"
+    assert_equal 300, payload[:arrivals].first[:estimate_seconds]
   end
 
   test "returns empty payload without stop uid" do
     payload = Transit::BusArrivalQuery.new(city_id: "Taoyuan", stop_uid: "", client: FakeClient.new([])).call
     assert_equal [], payload[:arrivals]
     assert_equal "missing_stop", payload[:error]
+  end
+
+  test "maps blob status codes for not-departed / off-service stops" do
+    Rails.cache.clear
+    blob = {
+      "BusInfo" => [
+        { "RouteID" => 55, "StopID" => 1, "EstimateTime" => "-1", "GoBack" => "2" },
+        { "RouteID" => 55, "StopID" => 1, "EstimateTime" => "-4", "GoBack" => "2" },
+        { "RouteID" => 55, "StopID" => 1, "EstimateTime" => "-3", "GoBack" => "3" }
+      ]
+    }.to_json
+
+    payload = Transit::BusArrivalQuery.new(
+      city_id: "Taipei",
+      stop_uid: "TPE1",
+      client: FakeClient.new([]),
+      blob_fetcher: ->(_feed, _file) { blob },
+      route_index: { "55" => "taipei_green_11" },
+      routes: [ { "id" => "taipei_green_11", "ref" => "綠11", "city_id" => "Taipei" } ]
+    ).call
+
+    statuses = payload[:arrivals].map { |row| row[:stop_status] }
+    assert_includes statuses, 1
+    assert_includes statuses, 4
+    assert_includes statuses, 3
   end
 end

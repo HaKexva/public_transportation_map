@@ -17,6 +17,7 @@ module Geojson
       "tra" => -> { Geojson::TraCatalog::LINES },
       "sugar_railway" => -> { Geojson::SugarRailwayCatalog::LINES },
       "ferry" => -> { Geojson::FerryCatalog::LINES },
+      "flight" => -> { Geojson::FlightCatalog.lines },
       "other" => -> { Geojson::OtherTransitCatalog::LINES }
     }.freeze
 
@@ -30,8 +31,8 @@ module Geojson
       color: "#FEDB00"
     }.freeze
 
-    # 安坑／三鶯 geojson lives under new_taipei_metro/ but lists under 台北捷運
-    # after 藍線 (棕→紅→綠→橘→藍→安坑→三鶯→先導公車).
+    # 安坑／三鶯 geojson lives under new_taipei_metro/ and lists under 新北捷運
+    # with 環狀線 and 淡海輕軌. 捷運先導公車 stay in the bus catalog only.
     ANKENG_MANIFEST_ENTRY = {
       id: "ankeng_lrt",
       file: "/geojson/new_taipei_metro/ankeng_lrt.geojson",
@@ -48,42 +49,9 @@ module Geojson
       ref: "LB",
       color: "#6DB7D0"
     }.freeze
-    # MRT pilot buses: keep under 台北捷運 after 三鶯. Omit city_id so selecting
-    # them does not flip the UI into bus mode.
-    TAIPEI_METRO_PILOT_BUS_ENTRIES = [
-      {
-        id: "new_taipei_985_xiandao_d20c01d95e",
-        file: "/geojson/bus/taipei_new_taipei_bus/900-999/new_taipei_985_xiandao_d20c01d95e.geojson",
-        name: "985萬大樹林先導公車",
-        name_en: "985 Wanda–Shulin MRT Pilot Bus",
-        ref: "985",
-        color: "#16A34A"
-      },
-      {
-        id: "new_taipei_629_xiandao_447f13f5ac",
-        file: "/geojson/bus/taipei_new_taipei_bus/600-699/new_taipei_629_xiandao_447f13f5ac.geojson",
-        name: "629汐東捷運先導公車",
-        name_en: "629 Xidong MRT Pilot Bus",
-        ref: "629",
-        color: "#155e75"
-      },
-      {
-        id: "new_taipei_lan_2_xiandao_03ad35aed7",
-        file: "/geojson/bus/taipei_new_taipei_bus/lan/new_taipei_lan_2_xiandao_03ad35aed7.geojson",
-        name: "藍海2線先導公車",
-        name_en: "Blue Coast Line 2 Pilot Bus",
-        ref: "藍海2",
-        color: "#DC2626"
-      }
-    ].freeze
 
     # Built separately from the main line (see AirportMrtExpressBuilder / DanhaiSegmentWriter).
     EXTRA_MANIFEST_ENTRIES = {
-      "taipei_metro" => [
-        ANKENG_MANIFEST_ENTRY,
-        SANYING_MANIFEST_ENTRY,
-        *TAIPEI_METRO_PILOT_BUS_ENTRIES
-      ],
       "new_taipei_metro" => [
         CIRCULAR_MANIFEST_ENTRY,
         {
@@ -103,7 +71,9 @@ module Geojson
           ref: "V",
           color: Geojson::NewTaipeiMetroCatalog::DANHAI_COLOR,
           branch_of: "danhai_lrt"
-        }
+        },
+        ANKENG_MANIFEST_ENTRY,
+        SANYING_MANIFEST_ENTRY
       ],
       "taoyuan_metro" => [
         {
@@ -119,7 +89,7 @@ module Geojson
     }.freeze
 
     # Combined build artifact; UI layers are danhai_lushan / danhai_lanhai.
-    # 安坑／三鶯 are listed under taipei_metro instead.
+    # 安坑／三鶯 combined artifacts likewise list via the extra entries above.
     HIDDEN_MANIFEST_IDS = {
       "new_taipei_metro" => %w[danhai_lrt ankeng_lrt sanying_line]
     }.freeze
@@ -150,6 +120,8 @@ module Geojson
     end
 
     def write!
+      Geojson::FlightCatalog.write_all!
+
       manifest = {}
 
       SYSTEMS.each do |system_id, loader|
@@ -178,6 +150,21 @@ module Geojson
       FileUtils.mkdir_p(@path.dirname)
       File.write(@path, JSON.pretty_generate(manifest))
       puts "Wrote #{@path} (#{manifest.values.sum(&:length)} rail routes)"
+    end
+
+    # Redraw the flight GeoJSON and refresh only the "flight" section of an
+    # existing manifest (bbox / station names follow the drawn track), leaving
+    # every other system untouched.
+    def self.refresh_flights!(path: MANIFEST_PATH)
+      new(path: path, bus_path: nil).refresh_flights!
+    end
+
+    def refresh_flights!
+      count = Geojson::FlightCatalog.write_all!
+      manifest = @path.exist? ? JSON.parse(@path.read) : {}
+      manifest["flight"] = Geojson::FlightCatalog.lines.filter_map { |line| manifest_entry(line) }
+      File.write(@path, JSON.pretty_generate(manifest))
+      count
     end
 
     private
@@ -217,7 +204,7 @@ module Geojson
           color: properties["color"].presence || color_from_bus_file(data)
         }
         entry[:color_2] = properties["color_2"] if properties["color_2"].present?
-        %w[city_id operator_id operator operator_en operator_id_2 operator_2 operator_2_en official_map_url via via_en tdx_ref merged_refs off_days daily_trips detour_hours campus_span service_note service_note_en].each do |key|
+        %w[city_id operator_id operator operator_en operator_id_2 operator_2 operator_2_en official_map_url via via_en tdx_ref merged_refs off_days daily_trips holiday_trips detour_hours campus_span service_note service_note_en].each do |key|
           entry[key.to_sym] = properties[key] if properties[key].present?
         end
         entry[:loop] = true if properties["loop"]
@@ -244,13 +231,39 @@ module Geojson
 
     # eBus/TDX 起迄站名 that differ from the published StopOfRoute ends
     # (574's board terminus is 信義國小; TDX still lists 板橋 like 573).
+    # 棕7's TDX pole is 「新店站」(operator yard); show 「新店」 so it is not
+    # read as 捷運新店站.
     TERMINI_OVERRIDES = {
       "new_taipei_574" => {
         "departure" => "信義國小",
         "destination" => "南天母廣場",
         "departure_en" => "Xinyi Elementary School",
         "destination_en" => "Nantianmu Square"
+      },
+      "new_taipei_br7" => {
+        "departure" => "新店",
+        "destination" => "捷運市政府站",
+        "departure_en" => "Xindian",
+        "destination_en" => "MRT Taipei City Hall Sta."
+      },
+      "new_taipei_br7_6a43ed494c" => {
+        "departure" => "新店",
+        "destination" => "捷運市政府站",
+        "departure_en" => "Xindian",
+        "destination_en" => "MRT Taipei City Hall Sta."
+      },
+      # Outbound StopOfRoute ends at 奇頭; official / inbound terminus is 內溝.
+      "taipei_s1" => {
+        "departure" => "中華科技大學(正門)",
+        "destination" => "內溝",
+        "departure_en" => "China U. of Science & Technology (Main Entrance)",
+        "destination_en" => "Neigou"
       }
+    }.freeze
+    # Operator-yard poles shown as the place name in sidebar 起迄.
+    TERMINI_DISPLAY_NAMES = {
+      "泰山站(泰山路)" => { "name" => "泰山", "name_en" => "Taishan" },
+      "泰山站一(泰山路)" => { "name" => "泰山", "name_en" => "Taishan" }
     }.freeze
 
     # Outbound StopOfRoute poles first; Route 起迄 only for loops / when stops are missing.
@@ -268,11 +281,13 @@ module Geojson
         from = first["name"].presence
         to = last["name"].presence
         if from.present? && to.present? && from != to
+          from, from_en = display_terminus(from, first["name_en"].presence)
+          to, to_en = display_terminus(to, last["name_en"].presence)
           return {
             "departure" => from,
             "destination" => to,
-            "departure_en" => first["name_en"].presence,
-            "destination_en" => last["name_en"].presence
+            "departure_en" => from_en,
+            "destination_en" => to_en
           }.compact
         end
       end
@@ -280,12 +295,21 @@ module Geojson
       official_termini(properties)
     end
 
+    def self.display_terminus(name, name_en = nil)
+      alias_for = TERMINI_DISPLAY_NAMES[name.to_s]
+      return [ alias_for["name"], alias_for["name_en"] ] if alias_for
+
+      [ name, name_en ]
+    end
+
     def self.official_termini(properties)
+      from, from_en = display_terminus(properties["departure"].presence, properties["departure_en"].presence)
+      to, to_en = display_terminus(properties["destination"].presence, properties["destination_en"].presence)
       stored = {
-        "departure" => properties["departure"].presence,
-        "destination" => properties["destination"].presence,
-        "departure_en" => properties["departure_en"].presence,
-        "destination_en" => properties["destination_en"].presence
+        "departure" => from,
+        "destination" => to,
+        "departure_en" => from_en,
+        "destination_en" => to_en
       }.compact
       return stored if stored["departure"].present? && stored["destination"].present?
 
@@ -298,11 +322,19 @@ module Geojson
       } || Transit::BusTdxSnapshot.read(city_id, ref)&.dig("routes")&.first
       return stored unless route
 
+      from, from_en = display_terminus(
+        route["DepartureStopNameZh"].presence || stored["departure"],
+        route["DepartureStopNameEn"].presence || stored["departure_en"]
+      )
+      to, to_en = display_terminus(
+        route["DestinationStopNameZh"].presence || stored["destination"],
+        route["DestinationStopNameEn"].presence || stored["destination_en"]
+      )
       {
-        "departure" => route["DepartureStopNameZh"].presence || stored["departure"],
-        "destination" => route["DestinationStopNameZh"].presence || stored["destination"],
-        "departure_en" => route["DepartureStopNameEn"].presence || stored["departure_en"],
-        "destination_en" => route["DestinationStopNameEn"].presence || stored["destination_en"]
+        "departure" => from,
+        "destination" => to,
+        "departure_en" => from_en,
+        "destination_en" => to_en
       }.compact
     end
 
@@ -330,6 +362,30 @@ module Geojson
       }
 
       entry[:branch_of] = line.branch_of if line.branch_of.present?
+      if line.respond_to?(:airline) && line.airline.present?
+        airline = Transit::FlightScheduleCatalog.airline(line.airline)
+        if airline
+          entry[:airline_id] = line.airline.to_s
+          entry[:airline] = airline[:name]
+          entry[:airline_en] = airline[:name_en]
+          entry[:airline_code] = airline[:code]
+          entry[:operator] = airline[:name]
+          entry[:operator_en] = airline[:name_en]
+        end
+      end
+      if line.respond_to?(:system_id) && line.system_id.to_s == "ferry"
+        ferry = Transit::FerryScheduleCatalog.operator(line.slug)
+        if ferry
+          entry[:operator] = ferry[:operator]
+          entry[:operator_en] = ferry[:operator_en]
+        end
+        region = Transit::FerryScheduleCatalog.region(line.slug)
+        if region
+          entry[:region_id] = region[:region_id]
+          entry[:region] = region[:region]
+          entry[:region_en] = region[:region_en]
+        end
+      end
       enrich_entry(entry, file_path)
     end
 

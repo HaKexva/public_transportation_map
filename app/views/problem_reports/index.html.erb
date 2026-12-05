@@ -1,0 +1,92 @@
+<% content_for :title, t("problem_reports.title") %>
+
+<div class="problem-reports-page mx-auto flex h-dvh w-full max-w-3xl flex-col gap-4 overflow-y-auto px-4 py-6">
+  <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight"><%= t("problem_reports.title") %></h1>
+      <p class="mt-1 text-sm text-muted-foreground"><%= t("problem_reports.subtitle", count: @reports.size) %></p>
+      <p class="mt-1 text-xs text-muted-foreground"><%= t("problem_reports.admin_only") %></p>
+    </div>
+    <div class="flex gap-2">
+      <%= link_to t("problem_reports.export_markdown"), export_problem_reports_path, class: "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent" %>
+      <%= link_to t("problem_reports.back_to_map"), root_path, class: "rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent" %>
+    </div>
+  </header>
+
+  <% if flash[:notice].present? %>
+    <p class="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"><%= flash[:notice] %></p>
+  <% end %>
+  <% if flash[:alert].present? %>
+    <p class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"><%= flash[:alert] %></p>
+  <% end %>
+
+  <% if @reports.empty? %>
+    <p class="text-sm text-muted-foreground"><%= t("problem_reports.empty") %></p>
+  <% else %>
+    <ul class="space-y-4">
+      <% @reports.each do |report| %>
+        <li id="report-<%= report.id %>" class="rounded-lg border border-border bg-card p-4 shadow-xs">
+          <div class="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span class="rounded px-1.5 py-0.5 <%= report.open? ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-muted" %>">
+              <%= t("problem_reports.statuses.#{report.status}") %>
+            </span>
+            <time datetime="<%= report.created_at.iso8601 %>"><%= report.created_at.in_time_zone.strftime("%Y-%m-%d %H:%M") %></time>
+            <% if report.category.present? %>
+              <span class="rounded bg-muted px-1.5 py-0.5"><%= t("problem_reports.categories.#{report.category}", default: report.category) %></span>
+            <% end %>
+            <% if report.route_label.present? %>
+              <span class="font-medium text-foreground"><%= report.route_label %></span>
+            <% end %>
+            <% if report.route_id.present? %>
+              <code class="rounded bg-muted px-1.5 py-0.5"><%= report.route_id %></code>
+            <% end %>
+          </div>
+
+          <p class="whitespace-pre-wrap text-sm leading-relaxed"><%= report.body %></p>
+
+          <% if report.drawn_geometry %>
+            <div class="mt-3 space-y-1">
+              <p class="text-xs font-medium text-muted-foreground">
+                <%= t("problem_reports.drawn_label") %> ·
+                <%= t("problem_reports.drawn_count", strokes: report.drawn_strokes.size, points: report.drawn_point_count) %>
+              </p>
+              <%= drawn_path_svg(report) %>
+            </div>
+          <% end %>
+
+          <% if report.page_url.present? %>
+            <p class="mt-2 truncate text-xs text-muted-foreground">
+              <a href="<%= report.page_url %>" class="underline-offset-2 hover:underline"><%= report.page_url %></a>
+            </p>
+          <% end %>
+
+          <%= form_with model: report, url: problem_report_path(report), method: :patch, class: "mt-4 space-y-2 border-t border-border pt-3" do |f| %>
+            <label class="block text-xs font-medium text-muted-foreground" for="problem_report_admin_response_<%= report.id %>">
+              <%= t("problem_reports.response_label") %>
+            </label>
+            <%= f.text_area :admin_response,
+                  id: "problem_report_admin_response_#{report.id}",
+                  rows: 3,
+                  class: "w-full rounded-md border border-border bg-background px-2 py-2 text-sm leading-relaxed",
+                  placeholder: t("problem_reports.response_placeholder") %>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                <%= f.select :status,
+                      ProblemReport::STATUSES.map { |s| [t("problem_reports.statuses.#{s}"), s] },
+                      {},
+                      class: "h-8 rounded-md border border-border bg-background px-2 text-xs" %>
+              </label>
+              <%= f.submit t("problem_reports.save_response"),
+                    class: "inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-background px-3 text-xs font-medium hover:bg-accent" %>
+            </div>
+            <% if report.responded_at.present? %>
+              <p class="text-xs text-muted-foreground">
+                <%= t("problem_reports.responded_at", time: report.responded_at.in_time_zone.strftime("%Y-%m-%d %H:%M")) %>
+              </p>
+            <% end %>
+          <% end %>
+        </li>
+      <% end %>
+    </ul>
+  <% end %>
+</div>

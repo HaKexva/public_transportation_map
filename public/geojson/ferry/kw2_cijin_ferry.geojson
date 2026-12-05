@@ -2,11 +2,18 @@
   "type": "FeatureCollection",
   "name": "渡輪棧貳庫－旗津海上巴士",
   "properties": {
-    "source": "Track geometry from OpenStreetMap ways 256726319, 256726320 (with fallbacks). © OpenStreetMap contributors, ODbL.",
+    "source": "棧貳庫－旗津 only; trimmed OSM way 598234481 to drop the 鼓山 leg. © OpenStreetMap contributors, ODbL.",
     "network": "渡輪",
     "ref": "KW",
     "osm_relations": [],
-    "osm_ways": []
+    "osm_ways": [
+      598234481
+    ],
+    "operator": "高雄市輪船公司",
+    "operator_en": "Kaohsiung City Shipping Co.",
+    "region_id": "cijin",
+    "region": "旗津",
+    "region_en": "Cijin"
   },
   "features": [
     {
@@ -22,12 +29,56 @@
         "type": "LineString",
         "coordinates": [
           [
-            120.2765,
-            22.6185
+            120.2768925,
+            22.6187199
           ],
           [
-            120.2698,
-            22.6139
+            120.2765375,
+            22.6180046
+          ],
+          [
+            120.2763941,
+            22.6178018
+          ],
+          [
+            120.2761697,
+            22.6175456
+          ],
+          [
+            120.2758394,
+            22.617283
+          ],
+          [
+            120.2755914,
+            22.6171194
+          ],
+          [
+            120.2751201,
+            22.6168606
+          ],
+          [
+            120.2747007,
+            22.6166456
+          ],
+          [
+            120.2737798,
+            22.6161903
+          ],
+          [
+            120.2728738,
+            22.6157304
+          ],
+          [
+            120.272286,
+            22.615401
+          ],
+          [
+            120.2717362,
+            22.6150628
+          ],
+          [
+            120.2699716,
+            22.613925
           ]
         ]
       }
@@ -38,15 +89,15 @@
         "feature_type": "station",
         "ref": "KW01",
         "name": "棧貳庫碼頭",
+        "name_en": "KW2 Pier",
         "line": "棧貳庫－旗津海上巴士",
-        "color": "#0891b2",
-        "name_en": "KW2 Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          120.2765,
-          22.6185
+          120.2768925,
+          22.6187199
         ]
       }
     },
@@ -56,15 +107,15 @@
         "feature_type": "station",
         "ref": "KW02",
         "name": "旗津輪渡站",
+        "name_en": "Cijin Ferry Terminal",
         "line": "棧貳庫－旗津海上巴士",
-        "color": "#0891b2",
-        "name_en": "Cijin Ferry Terminal"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          120.2698,
-          22.6139
+          120.2699716,
+          22.613925
         ]
       }
     }

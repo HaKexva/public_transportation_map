@@ -2,11 +2,20 @@
   "type": "FeatureCollection",
   "name": "渡輪日月潭觀光渡輪",
   "properties": {
-    "source": "Track geometry from OpenStreetMap ways 256726319, 256726320 (with fallbacks). © OpenStreetMap contributors, ODbL.",
+    "source": "日月潭環湖 水社→玄光→伊達邵→水社 (OSM lake ways stitched as a triangle, not a crossing X; 朝霧 omitted). © OpenStreetMap contributors, ODbL.",
     "network": "渡輪",
     "ref": "SML",
     "osm_relations": [],
-    "osm_ways": []
+    "osm_ways": [
+      688233950,
+      528958443,
+      688233951
+    ],
+    "operator": "日月潭遊艇",
+    "operator_en": "Sun Moon Lake Ferry",
+    "region_id": "other",
+    "region": "其他",
+    "region_en": "Other"
   },
   "features": [
     {
@@ -22,20 +31,76 @@
         "type": "LineString",
         "coordinates": [
           [
-            120.9119,
-            23.8644
+            120.9119464,
+            23.8643912
           ],
           [
-            120.9162,
-            23.8675
+            120.9127808,
+            23.8634789
           ],
           [
-            120.913,
-            23.853
+            120.9129705,
+            23.8618272
           ],
           [
-            120.9288,
-            23.8496
+            120.9121626,
+            23.8587141
+          ],
+          [
+            120.9125856,
+            23.8538833
+          ],
+          [
+            120.9129933,
+            23.8530394
+          ],
+          [
+            120.912975,
+            23.8539019
+          ],
+          [
+            120.9168541,
+            23.8624901
+          ],
+          [
+            120.917995,
+            23.8656865
+          ],
+          [
+            120.9166646,
+            23.8669865
+          ],
+          [
+            120.9161538,
+            23.8674899
+          ],
+          [
+            120.9192088,
+            23.8656348
+          ],
+          [
+            120.9287701,
+            23.8495606
+          ],
+          [
+            120.9238005,
+            23.8553449
+          ],
+          [
+            120.9175622,
+            23.8620191
+          ],
+          [
+            120.9161889,
+            23.862647
+          ],
+          [
+            120.9140038,
+            23.8635869
+          ],
+          [
+            120.9119464,
+            23.8643912
           ]
         ]
       }
@@ -46,15 +111,15 @@
         "feature_type": "station",
         "ref": "SML01",
         "name": "水社碼頭",
+        "name_en": "Shuishe Pier",
         "line": "日月潭觀光渡輪",
-        "color": "#0891b2",
-        "name_en": "Shuishe Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          120.9119,
-          23.8644
+          120.9119464,
+          23.8643912
         ]
       }
     },
@@ -63,16 +128,16 @@
       "properties": {
         "feature_type": "station",
         "ref": "SML02",
-        "name": "朝霧碼頭",
+        "name": "玄光碼頭",
+        "name_en": "Xuanguang Pier",
         "line": "日月潭觀光渡輪",
-        "color": "#0891b2",
-        "name_en": "Chaowu Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          120.9162,
-          23.8675
+          120.9129933,
+          23.8530394
         ]
       }
     },
@@ -81,34 +146,16 @@
       "properties": {
         "feature_type": "station",
         "ref": "SML03",
-        "name": "玄光碼頭",
-        "line": "日月潭觀光渡輪",
-        "color": "#0891b2",
-        "name_en": "Xuanguang Pier"
-      },
-      "geometry": {
-        "type": "Point",
-        "coordinates": [
-          120.913,
-          23.853
-        ]
-      }
-    },
-    {
-      "type": "Feature",
-      "properties": {
-        "feature_type": "station",
-        "ref": "SML04",
         "name": "伊達邵碼頭",
+        "name_en": "Ita Thao Pier",
         "line": "日月潭觀光渡輪",
-        "color": "#0891b2",
-        "name_en": "Ita Thao Pier"
+        "color": "#0891b2"
       },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          120.9288,
-          23.8496
+          120.9287701,
+          23.8495606
         ]
       }
     }

@@ -29,6 +29,9 @@ module Geojson
       "繞駛八里國中" => "detour via Bali Junior High School", "不繞駛八里國中" => "skips Bali Junior High School",
       "八里國中" => "Bali Junior High School",
       "繞駛惠國市場" => "detour via Huiguo Market", "惠國市場" => "Huiguo Market",
+      "繞駛環南市場" => "detour via Huannan Market", "環南市場" => "Huannan Market",
+      "繞駛光復國中小" => "detour via Guangfu Elementary & Junior High",
+      "光復國中小" => "Guangfu Elementary & Junior High",
       "單向繞駛" => "outbound detour via Dacheng Rd.",
       "低地板" => "low-floor", "非低地板" => "non-low-floor",
       "金瓜石" => "Jinguashi", "延駛水湳洞" => "extended to Shuinandong", "水湳洞" => "Shuinandong",
@@ -65,8 +68,18 @@ module Geojson
       "租車" => "Car Rental", "車隊" => "Fleet", "遊覽車" => "Tour Bus", "巴士" => "Bus", "運輸" => "Transport",
       "企業" => "Enterprise", "實業" => "Industrial", "國際" => "International", "環狀" => "Circular", "觀光" => "Tourist", "學生" => "Student", "通勤" => "Commuter",
       "紅" => "Red", "藍" => "Blue", "綠" => "Green", "棕" => "Brown", "橘" => "Orange", "黃" => "Yellow", "紫" => "Purple",
+      # Before bare 藍 so 藍海2線先導公車 is not "Blue海…". Matches Danhai LRT 藍海線.
+      "藍海" => "Blue Coast",
       "區" => "Shuttle", "延" => "Ext", "副" => "Sub", "夜" => "Night", "快" => "Express", "東" => "East", "西" => "West",
       "南" => "South", "北" => "North", "上" => "Up", "下" => "Down"
+    }.freeze
+    # Prefer these over TDX RouteName En junk (e.g. 「Lan Hai2」).
+    ROUTE_EN_OVERRIDES = {
+      "藍海2線先導公車" => "Blue Coast Line 2 Pilot Bus",
+      "藍海2" => "Blue Coast Line 2",
+      "629汐東捷運先導公車" => "629 Xidong MRT Pilot Bus",
+      "985萬大樹林先導公車" => "985 Wanda–Shulin MRT Pilot Bus",
+      "916跳蛙" => "916Frog Bus"
     }.freeze
 
     module_function
@@ -79,6 +92,7 @@ module Geojson
     # "紅1區間車" or "8129A (台東至知本火車站)".
     def name_en(name, ref: nil, city_id: nil)
       text = name.to_s
+      return ROUTE_EN_OVERRIDES[text] if ROUTE_EN_OVERRIDES.key?(text)
       return text unless text.match?(HAN)
 
       if ref.present? && ref.match?(HAN) && (official = official_route_en(city_id, ref)) && text.start_with?(ref)

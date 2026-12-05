@@ -42,7 +42,7 @@ class GeojsonBusTimedSkipsTest < ActiveSupport::TestCase
   test "tags 紅7 inbound 陽明戲院 after-11:00 skip" do
     data = {
       "type" => "FeatureCollection",
-      "properties" => { "id" => "taipei_hong7", "ref" => "紅7", "city_id" => "Taipei", "name" => "紅7" },
+      "properties" => { "id" => "taipei_r7", "ref" => "紅7", "city_id" => "Taipei", "name" => "紅7" },
       "features" => [
         station("陽明戲院", 0),
         station("小北街", 1),
@@ -71,7 +71,7 @@ class GeojsonBusTimedSkipsTest < ActiveSupport::TestCase
     data = {
       "type" => "FeatureCollection",
       "properties" => {
-        "id" => "taipei_hong7sh", "ref" => "紅7區", "city_id" => "Taipei",
+        "id" => "taipei_r7sh", "ref" => "紅7區", "city_id" => "Taipei",
         "name" => "紅7區", "color" => "#c00"
       },
       "features" => [
@@ -99,6 +99,43 @@ class GeojsonBusTimedSkipsTest < ActiveSupport::TestCase
     assert_equal [ %w[11:00 24:00] ], inbound.dig("properties", "timed_skip", "windows")
     assert_nil outbound.dig("properties", "timed_skip")
     assert_match(/不停陽明戲院/, data.dig("properties", "service_note"))
+    assert_not Geojson::BusTimedSkips.annotate!(data), "idempotent"
+  end
+
+  test "ensures 小18 inbound 陽明戲院 and tags early-only service" do
+    data = {
+      "type" => "FeatureCollection",
+      "properties" => {
+        "id" => "taipei_s18", "ref" => "小18", "city_id" => "Taipei",
+        "name" => "小18", "color" => "#F97316"
+      },
+      "features" => [
+        station("陽明戲院", 0),
+        station("小北街", 1),
+        station("捷運劍潭站(中山)", 1)
+      ]
+    }
+
+    assert Geojson::BusTimedSkips.annotate!(data)
+
+    names = data["features"].select { |feature|
+      feature.dig("properties", "direction") == 1
+    }.map { |feature| feature.dig("properties", "name") }
+    assert_equal [ "小北街", "陽明戲院", "捷運劍潭站(中山)" ], names
+
+    inbound = data["features"].find { |feature|
+      feature.dig("properties", "name") == "陽明戲院" && feature.dig("properties", "direction") == 1
+    }
+    outbound = data["features"].find { |feature|
+      feature.dig("properties", "name") == "陽明戲院" && feature.dig("properties", "direction") == 0
+    }
+    assert_equal [ 121.5259209, 25.08770498 ], inbound.dig("geometry", "coordinates")
+    assert_equal "daily", inbound.dig("properties", "timed_skip", "days")
+    assert_equal [ %w[06:31 24:00] ], inbound.dig("properties", "timed_skip", "windows")
+    assert_nil outbound.dig("properties", "timed_skip")
+    assert_match(/05:45、06:20 停陽明戲院/, data.dig("properties", "service_note"))
+    assert_match(/05:50、06:30/, data.dig("properties", "service_note"))
+    assert_match(/Yangming Theater/i, data.dig("properties", "service_note_en"))
     assert_not Geojson::BusTimedSkips.annotate!(data), "idempotent"
   end
 

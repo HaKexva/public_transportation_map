@@ -37,6 +37,13 @@ class TransitBusStopSearchTest < ActiveSupport::TestCase
     assert_equal [ "基隆車站" ], search("基隆車站").map { |stop| stop["name"] }
   end
 
+  test "labels each stop with its district" do
+    stop = search("臺北車站").first
+
+    assert_equal "中正區", stop["district"]
+    assert_equal "臺北市中正區", stop["area"]
+  end
+
   test "treats 台 and 臺 as the same" do
     names = search("台北車站").map { |stop| stop["name"] }
 

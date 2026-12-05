@@ -6,7 +6,7 @@
     "name": "592（延駛耕莘醫院）",
     "name_en": "592 (extended to Cardinal Tien Hospital)",
     "ref": "592",
-    "color": "#9333EA",
+    "color": "#6D28D9",
     "city_id": "NewTaipei",
     "source": "TDX Bus Shape / StopOfRoute",
     "via": "延駛耕莘醫院",
@@ -18,7 +18,12 @@
     "destination_en": "MRT Qizhang Sta.",
     "operator_id": "16181",
     "operator": "欣欣客運",
-    "operator_en": "Shin-Shin Bus Co., Ltd."
+    "operator_en": "Shin-Shin Bus Co., Ltd.",
+    "off_days": [
+      "sunday"
+    ],
+    "daily_trips": 4,
+    "holiday_trips": 4
   },
   "features": [
     {
@@ -28,7 +33,7 @@
         "ref": "592",
         "name": "592（延駛耕莘醫院）",
         "name_en": "592 (extended to Cardinal Tien Hospital)",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "corners_rounded": true
       },
@@ -881,7 +886,7 @@
         "ref": "592",
         "name": "592（延駛耕莘醫院）",
         "name_en": "592 (extended to Cardinal Tien Hospital)",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "corners_rounded": true
       },
@@ -1503,7 +1508,7 @@
         "name": "寶興路60巷口",
         "name_en": "Lane 60 Baoxing Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "72022"
       },
@@ -1523,7 +1528,7 @@
         "name": "寶興路42巷口",
         "name_en": "Lane 42 Baoxing Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "72021"
       },
@@ -1543,7 +1548,7 @@
         "name": "台北人社區",
         "name_en": "Taipei People Community",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "72012"
       },
@@ -1563,7 +1568,7 @@
         "name": "寶高社區",
         "name_en": "Baogao Community",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001343"
       },
@@ -1583,7 +1588,7 @@
         "name": "寶高路84巷口",
         "name_en": "Lane 84 Baogao Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165609885"
       },
@@ -1603,7 +1608,7 @@
         "name": "寶高產業園區(寶高路)",
         "name_en": "Baogao Science and Intellectual Park(Baogao Rd.)",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1165604160"
       },
@@ -1623,7 +1628,7 @@
         "name": "寶高產業園區",
         "name_en": "Baogao Science and Intellectual Park",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2952"
       },
@@ -1643,7 +1648,7 @@
         "name": "加油站",
         "name_en": "Gas Sta.",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000545"
       },
@@ -1663,7 +1668,7 @@
         "name": "寶橋中興路口",
         "name_en": "Baoqiao Rd&Zhongxing St Intersection",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1000546"
       },
@@ -1683,7 +1688,7 @@
         "name": "北新公寓",
         "name_en": "Beixin Apartment",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2890"
       },
@@ -1703,7 +1708,7 @@
         "name": "北新國小",
         "name_en": "Beixin Elementary School",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "1001187"
       },
@@ -1723,7 +1728,7 @@
         "name": "捷運七張站",
         "name_en": "MRT Qizhang Sta.",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "30102"
       },
@@ -1743,7 +1748,7 @@
         "name": "耕莘醫院(民族路)",
         "name_en": "Cardinal Tien Hospital(Minzu Rd.)",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "2892"
       },
@@ -1763,7 +1768,7 @@
         "name": "捷運七張站",
         "name_en": "MRT Qizhang Sta.",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 0,
         "station_id": "30102"
       },
@@ -1783,7 +1788,7 @@
         "name": "捷運七張站",
         "name_en": "MRT Qizhang Sta.",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001015"
       },
@@ -1803,7 +1808,7 @@
         "name": "北新國小",
         "name_en": "Beixin Elementary School",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1001422"
       },
@@ -1823,7 +1828,7 @@
         "name": "寶橋中興路口",
         "name_en": "Baoqiao Rd&Zhongxing St Intersection",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "2951"
       },
@@ -1843,7 +1848,7 @@
         "name": "加油站",
         "name_en": "Gas Sta.",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1000551"
       },
@@ -1863,7 +1868,7 @@
         "name": "寶高產業園區一",
         "name_en": "Baogao Science and Intellectual Park 1",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "72020"
       },
@@ -1883,7 +1888,7 @@
         "name": "寶高產業園區(寶高路)",
         "name_en": "Baogao Science and Intellectual Park(Baogao Rd.)",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "72019"
       },
@@ -1903,7 +1908,7 @@
         "name": "寶高路120巷口",
         "name_en": "Lane 120 Baogao Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "72018"
       },
@@ -1923,7 +1928,7 @@
         "name": "台北人社區",
         "name_en": "Taipei People Community",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165604158"
       },
@@ -1943,7 +1948,7 @@
         "name": "寶興路42巷口",
         "name_en": "Lane 42 Baoxing Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "1165604161"
       },
@@ -1963,7 +1968,7 @@
         "name": "寶興路60巷口",
         "name_en": "Lane 60 Baoxing Rd. Entrance",
         "line": "592（延駛耕莘醫院）",
-        "color": "#9333EA",
+        "color": "#6D28D9",
         "direction": 1,
         "station_id": "72022"
       },

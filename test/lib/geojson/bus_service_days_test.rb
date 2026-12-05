@@ -17,6 +17,24 @@ class GeojsonBusServiceDaysTest < ActiveSupport::TestCase
     assert_nil Geojson::BusServiceDays.daily_trips([])
   end
 
+  test "counts holiday trips separately from weekday headways" do
+    trip = ->(time, days) { { "ServiceDay" => days, "StopTimes" => [ { "DepartureTime" => time } ] } }
+    holiday = { "Saturday" => 1, "Sunday" => 1, "NationalHolidays" => 1 }
+    rows = [
+      {
+        "Direction" => 0,
+        "Timetables" => [ trip.call("06:00", WEEKDAYS), trip.call("06:30", WEEKDAYS), trip.call("08:00", holiday) ],
+        "Frequencys" => [
+          { "ServiceDay" => WEEKDAYS, "StartTime" => "07:00", "EndTime" => "09:00", "MinHeadwayMins" => 10, "MaxHeadwayMins" => 10 },
+          { "ServiceDay" => holiday, "StartTime" => "09:00", "EndTime" => "11:00", "MinHeadwayMins" => 20, "MaxHeadwayMins" => 20 }
+        ]
+      }
+    ]
+
+    assert_equal 2 + 12, Geojson::BusServiceDays.daily_trips(rows)
+    assert_equal 1 + 6, Geojson::BusServiceDays.holiday_trips(rows)
+  end
+
   test "a night bus after midnight stays on the same operating day" do
     trip = ->(time) { { "ServiceDay" => WEEKDAYS, "StopTimes" => [ { "DepartureTime" => time } ] } }
     rows = [ { "Direction" => 0, "Timetables" => [ trip.call("23:30"), trip.call("00:05"), trip.call("24:05") ] } ]

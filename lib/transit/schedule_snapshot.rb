@@ -33,7 +33,10 @@ module Transit
         .limit(MAX_TRIPS_PER_ROUTE)
         .pluck(:id, :train_number, :destination_name, :direction, :trip_type, :notes)
 
-      return serialize_headway_route(route, calendar_ids) if trips.empty?
+      # Empty, or TDX metro-style one-stop boards that cannot form a path — fall
+      # back to headway / synthetic loops so the scrubber can animate locally
+      # (文湖線 already did this; 板南／淡水信義 previously returned nil).
+      return serialize_estimated_route(route, calendar_ids) if trips.empty?
 
       trip_ids = trips.map(&:first)
       meta = {}
@@ -88,7 +91,7 @@ module Transit
         }
       end
 
-      return nil if serialized_trips.empty?
+      return serialize_estimated_route(route, calendar_ids) if serialized_trips.empty?
 
       {
         route_id: route.route_id,
@@ -97,6 +100,10 @@ module Transit
         name: route.name,
         trips: serialized_trips
       }
+    end
+
+    def serialize_estimated_route(route, calendar_ids)
+      serialize_headway_route(route, calendar_ids) || serialize_synthetic_route(route)
     end
 
     # Headway-only routes (e.g. 文湖線, gondolas) have no stop times; expand each
@@ -132,6 +139,72 @@ module Transit
         name: route.name,
         trips: trips
       }
+    end
+
+    # Metro TDX boards are one row per station departure (no multi-stop path).
+    # When headway rules are also missing, emit a daytime looping fleet so the
+    # map scrubber still has something to animate.
+    def serialize_synthetic_route(route)
+      query = VehiclePositionQuery.new(at: CLOCK_ZONE.now, route_ids: [], datasets: @datasets)
+      direction_stations = %w[outbound inbound].filter_map do |direction|
+        stations = query.ordered_route_stations(route, direction)
+        next if stations.length < 2
+
+        [ direction, stations ]
+      end
+      return nil if direction_stations.empty?
+
+      spacing = VehiclePositionQuery::DEFAULT_LOOP_SPACING_MINUTES
+      day_start = 6 * 60
+      day_end = 24 * 60
+      budget = MAX_TRIPS_PER_ROUTE
+      trips = []
+      direction_stations.each do |direction, stations|
+        break if budget <= 0
+
+        expanded = synthetic_trips(route, direction, stations, day_start, day_end, spacing, budget)
+        trips.concat(expanded)
+        budget -= expanded.length
+      end
+      return nil if trips.empty?
+
+      {
+        route_id: route.route_id,
+        system_id: route.system_id,
+        color: route.color,
+        name: route.name,
+        trips: trips
+      }
+    end
+
+    def synthetic_trips(route, direction, stations, day_start, day_end, spacing, budget)
+      segment_minutes = VehiclePositionQuery::HEADWAY_TRAVEL_MIN_PER_SEGMENT
+      destination = stations.last.name
+      departures = []
+      at = day_start.to_f
+      while at < day_end && departures.length < budget
+        departures << at
+        at += spacing
+      end
+
+      departures.map do |departure|
+        path = stations.each_with_index.map do |station, index|
+          minute = (departure + index * segment_minutes) % 1440
+          payload = { r: station.station_ref, a: minute.round(3), d: minute.round(3) }
+          payload[:n] = station.name if station.name.present?
+          payload
+        end
+
+        {
+          id: "synth:#{route.route_id}:#{direction}:#{departure.round(2)}",
+          train_number: "",
+          destination_name: destination,
+          direction: direction,
+          trip_type: nil,
+          position_source: "schedule_unavailable",
+          path: path
+        }
+      end
     end
 
     def headway_trips(route, direction, stations, rules, budget)

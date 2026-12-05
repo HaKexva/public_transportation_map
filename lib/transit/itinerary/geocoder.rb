@@ -18,8 +18,49 @@ module Transit
         search(query, limit: 1, api_key:).first&.slice("lat", "lon", "name")
       end
 
+      # lat/lon → "臺北市大安區" (county/city + township/district). Cached heavily
+      # so itinerary autocomplete can annotate bus poles without re-hitting Google.
+      def self.reverse(lat, lon, api_key: GoogleMaps.api_key)
+        return nil if lat.blank? || lon.blank? || api_key.blank?
+
+        lat_f = lat.to_f
+        lon_f = lon.to_f
+        result = Transit::StaleCache.fetch(reverse_cache_key(lat_f, lon_f), expires_in: 30.days, stale_for: 90.days) do
+          fetch_reverse(lat_f, lon_f, api_key)
+        end
+        result.value
+      end
+
+      # Autocomplete path: never block on Google — only return a prior reverse hit.
+      def self.reverse_cached(lat, lon)
+        return nil if lat.blank? || lon.blank?
+
+        lat_f = lat.to_f
+        lon_f = lon.to_f
+        key = ActiveSupport::Cache.expand_cache_key(reverse_cache_key(lat_f, lon_f))
+        Rails.cache.read(key) || Rails.cache.read("#{key}/stale")
+      end
+
+      def self.reverse_cache_key(lat, lon)
+        [ "geocoder/reverse/v1", lat.to_f.round(3), lon.to_f.round(3) ]
+      end
+
+      # A key Google refuses (billing off, API not enabled, quota) would cost
+      # every keystroke a wasted round trip before the OSM fallback runs.
+      DENIED_STATUSES = %w[REQUEST_DENIED OVER_DAILY_LIMIT OVER_QUERY_LIMIT].freeze
+      DENIED_BACKOFF = 10.minutes
+
+      def self.denied?
+        @denied_until.present? && Time.current < @denied_until
+      end
+
+      def self.reset_denied!
+        @denied_until = nil
+      end
+
       def self.search(query, limit: DEFAULT_LIMIT, api_key: GoogleMaps.api_key)
         return [] if query.blank? || api_key.blank?
+        return [] if denied?
 
         uri = URI(ENDPOINT)
         uri.query = URI.encode_www_form(
@@ -35,6 +76,7 @@ module Transit
         return [] unless response.is_a?(Net::HTTPSuccess)
 
         payload = JSON.parse(response.body)
+        @denied_until = Time.current + DENIED_BACKOFF if DENIED_STATUSES.include?(payload["status"])
         return [] unless payload["status"] == "OK"
 
         Array(payload["results"]).first(limit).filter_map { |result| serialize(result, query) }
@@ -59,13 +101,46 @@ module Transit
         }.compact
       end
 
-      def self.admin_label(components)
+      def self.admin_label(components, villages: true)
         rows = Array(components)
         city = component_named(rows, "administrative_area_level_1") ||
           first_matching(rows, CITY_SUFFIX)
         district = district_name(rows, city)
-        village = village_name(rows, city, district)
-        [ city, district, village ].compact_blank.join
+        parts = [ city, district ]
+        parts << village_name(rows, city, district) if villages
+        parts.compact_blank.join
+      end
+
+      def self.area_label(components)
+        admin_label(components, villages: false)
+      end
+
+      def self.fetch_reverse(lat, lon, api_key)
+        uri = URI(ENDPOINT)
+        uri.query = URI.encode_www_form(
+          latlng: "#{lat},#{lon}",
+          key: api_key,
+          language: "zh-TW",
+          result_type: "administrative_area_level_3|administrative_area_level_2|locality"
+        )
+        response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 3, read_timeout: 3) do |http|
+          http.request(Net::HTTP::Get.new(uri))
+        end
+        return nil unless response.is_a?(Net::HTTPSuccess)
+
+        payload = JSON.parse(response.body)
+        return nil unless payload["status"] == "OK"
+
+        result = Array(payload["results"]).first
+        admin = area_label(result&.dig("address_components"))
+        return nil if admin.blank?
+
+        {
+          "lat" => lat,
+          "lon" => lon,
+          "admin" => admin,
+          "kind" => "area"
+        }
       end
 
       def self.district_name(rows, city)
@@ -110,8 +185,8 @@ module Transit
 
         name
       end
-      private_class_method :serialize, :admin_label, :district_name, :village_name,
-        :component_named, :first_matching, :display_name
+      private_class_method :serialize, :admin_label, :area_label, :fetch_reverse, :district_name,
+        :village_name, :component_named, :first_matching, :display_name, :reverse_cache_key
     end
   end
 end

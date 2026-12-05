@@ -30,4 +30,17 @@ class TransitStationRefTest < ActiveSupport::TestCase
 
     refute Transit::StationRef.passenger_station?(feature)
   end
+
+  test "treats airports as passenger points" do
+    feature = {
+      "properties" => {
+        "feature_type" => "airport",
+        "ref" => "TSA",
+        "airport_code" => "TSA"
+      }
+    }
+
+    assert Transit::StationRef.passenger_station?(feature)
+    assert Transit::StationRef.matches_route?("TSA", line_ref: "AE TSA–MZG", route_id: "mandarin_tsa_mzg", system_id: "flight")
+  end
 end

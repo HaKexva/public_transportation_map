@@ -109,4 +109,18 @@ class Transit::TdxClientTest < ActiveSupport::TestCase
   ensure
     ENV["TDX_ENABLED"] = previous
   end
+
+  test "TDX_TRAFFIC_ENABLED lets only the road traffic feeds through while TDX is paused" do
+    previous = ENV.values_at("TDX_ENABLED", "TDX_TRAFFIC_ENABLED")
+    ENV["TDX_ENABLED"] = "0"
+    ENV["TDX_TRAFFIC_ENABLED"] = "1"
+    client = Transit::TdxClient.new(client_id: "id", client_secret: "secret")
+
+    refute client.configured?
+    assert client.configured_for?("v2/Road/Traffic/Live/Highway")
+    refute client.configured_for?("v2/Bus/EstimatedTimeOfArrival/City/Taipei")
+    assert_raises(Transit::TdxClient::ConfigurationError) { client.get_json("v2/Bus/EstimatedTimeOfArrival/City/Taipei") }
+  ensure
+    ENV["TDX_ENABLED"], ENV["TDX_TRAFFIC_ENABLED"] = previous
+  end
 end

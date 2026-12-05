@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 module Transit
-  # Live ETA for every stop of one bus route (TDX EstimatedTimeOfArrival).
+  # Live ETA for every stop of one bus route.
+  # 大臺北: keyless GetEstimateTime.gz. Elsewhere: TDX EstimatedTimeOfArrival.
   class BusRouteArrivalsQuery
     CLOCK_ZONE = ActiveSupport::TimeZone["Taipei"]
     CACHE_TTL = 45.seconds
@@ -11,9 +12,11 @@ module Transit
     # 3 last bus passed, 4 no service today.
     STATUSES = { 0 => "normal", 1 => "not_departed", 2 => "skipped", 3 => "last_passed", 4 => "no_service" }.freeze
 
-    def initialize(route_id:, client: nil, route: nil)
+    def initialize(route_id:, client: nil, route: nil, blob_fetcher: nil, route_index: nil)
       @route = route || RouteCatalog.find(route_id.to_s)
       @client = client || Transit::TdxClient.new
+      @blob_fetcher = blob_fetcher
+      @route_index = route_index
     end
 
     def call
@@ -21,6 +24,11 @@ module Transit
 
       @city = Geojson::BusCatalog.find(@route["city_id"])
       return error_payload("unknown_city") unless @city
+
+      if BusBlobEta.enabled?(@city.id)
+        return blob_call
+      end
+
       return error_payload("tdx_unconfigured") unless @client.configured?
 
       result = Transit::StaleCache.fetch(cache_key, expires_in: CACHE_TTL, stale_for: STALE_TTL) { build_stops }
@@ -32,6 +40,50 @@ module Transit
     end
 
     private
+
+    def blob_call
+      stops = build_stops_from_blob
+      return error_payload(@blob_error) if stops.nil?
+
+      payload = { route_id: @route["id"], at: CLOCK_ZONE.now.iso8601, stops: stops }
+      payload[:stale] = true if @blob_stale
+      payload
+    end
+
+    def build_stops_from_blob
+      index = @route_index || BusFleet.route_index([ @city.id ])
+      tdx_ids = index.each_with_object(Set.new) do |(tdx_id, app_id), ids|
+        ids << tdx_id.to_s if app_id.to_s == @route["id"].to_s
+      end
+      return [] if tdx_ids.empty?
+
+      feed = BusBlobEta.rows(@city.id, blob_fetcher: @blob_fetcher)
+      @blob_stale = feed[:stale]
+      if feed[:rows].nil?
+        @blob_error = feed[:error].presence || "blob_unavailable"
+        return nil
+      end
+
+      best = {}
+      feed[:rows].each do |bus|
+        next unless tdx_ids.include?(bus["RouteID"].to_s)
+
+        row = BusBlobEta.to_tdx_row(
+          bus,
+          city_id: @city.id,
+          route_name: @route["ref"],
+          route_uid: @route["id"]
+        )
+        stop = serialize(row)
+        next unless stop
+
+        # Blob GoBack is often 0 for both directions; StopIDs do not overlap, so
+        # key by StopUID alone and let the client match without direction.
+        key = stop[:stop_uid]
+        best[key] = stop if better?(stop, best[key])
+      end
+      best.values
+    end
 
     def build_stops
       rows = candidate_names.lazy.map { |name| fetch_rows(name) }.find(&:present?) || []
@@ -75,10 +127,11 @@ module Transit
       return unless stop_uid
 
       seconds = row["EstimateTime"]&.to_i
+      seconds = nil if row["EstimateTime"].nil?
       {
         stop_uid: stop_uid,
         stop_name: zh(row["StopName"]),
-        direction: row["Direction"].to_i,
+        direction: row["Direction"],
         estimate_seconds: seconds,
         status: STATUSES[row["StopStatus"].to_i] || "unknown",
         next_bus_time: clock(row["NextBusTime"])

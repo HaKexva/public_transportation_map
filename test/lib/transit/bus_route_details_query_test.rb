@@ -39,7 +39,11 @@ class TransitBusRouteDetailsQueryTest < ActiveSupport::TestCase
               ],
               "Fares" => [
                 { "TicketType" => 1, "FareClass" => 1, "Price" => 15 },
-                { "TicketType" => 1, "FareClass" => 4, "Price" => 8 }
+                { "TicketType" => 1, "FareClass" => 2, "Price" => 15 },
+                { "TicketType" => 1, "FareClass" => 4, "Price" => 8 },
+                { "TicketType" => 3, "FareClass" => 1, "Price" => 15 },
+                { "TicketType" => 3, "FareClass" => 2, "Price" => 12 },
+                { "TicketType" => 3, "FareClass" => 4, "Price" => 8 }
               ]
             }
           ]
@@ -110,7 +114,14 @@ class TransitBusRouteDetailsQueryTest < ActiveSupport::TestCase
     assert_equal %w[23:30 00:05], night_day[:departures]
     assert_equal 2, night_day[:departure_count]
     assert_equal({ min: 35, max: 35, median: 35 }, night_day[:headway])
-    assert_equal [ { fare_class: "adult", price: 15 }, { fare_class: "senior", price: 8 } ], payload[:fare][:prices]
+    assert_equal [
+      { fare_class: "adult", payment: "cash", price: 15 },
+      { fare_class: "student", payment: "cash", price: 15 },
+      { fare_class: "senior", payment: "cash", price: 8 },
+      { fare_class: "adult", payment: "card", price: 15 },
+      { fare_class: "student", payment: "card", price: 12 },
+      { fare_class: "senior", payment: "card", price: 8 }
+    ], payload[:fare][:prices]
     assert_equal [ { direction: 0, from: "新益里", to: "忠孝敦化路口" } ], payload[:fare][:buffer_zones]
   end
 

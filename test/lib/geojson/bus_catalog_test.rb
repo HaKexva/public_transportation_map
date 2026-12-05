@@ -6,7 +6,7 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
   test "lists every TDX city bus region plus highway coaches" do
     ids = Geojson::BusCatalog.cities.map(&:id)
 
-    assert_equal %w[Keelung Taipei NewTaipei Taoyuan Hsinchu], ids.take(5)
+    assert_equal %w[Taipei NewTaipei Keelung Taoyuan Hsinchu], ids.take(5)
     assert_includes ids, "Kaohsiung"
     assert_includes ids, "KinmenCounty"
     assert_not_includes ids, "LienchiangCounty"
@@ -65,15 +65,58 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
     assert Geojson::BusCatalog.fold_by_hundreds?("GreaterTaipei")
 
     grouped = Geojson::BusCatalog.group_by_hundreds(greater)
-    assert_equal [ 0, 300, 500, :color_hong, :color_lan, :neike, :nangang_soft, :trunk ], grouped.map(&:first)
+    assert_equal [ 0, 300, 500, :color_hong, :color_lan, :nh, :nk, :trunk ], grouped.map(&:first)
     assert_equal %w[n2], grouped.assoc(0).last.map { |route| route["id"] }
     assert_equal %w[n1], grouped.assoc(300).last.map { |route| route["id"] }
     assert_equal %w[t1], grouped.assoc(500).last.map { |route| route["id"] }
     assert_equal %w[t2], grouped.assoc(:color_hong).last.map { |route| route["id"] }
     assert_equal %w[n3], grouped.assoc(:color_lan).last.map { |route| route["id"] }
-    assert_equal %w[t3], grouped.assoc(:neike).last.map { |route| route["id"] }
-    assert_equal %w[t5], grouped.assoc(:nangang_soft).last.map { |route| route["id"] }
+    assert_equal %w[t3], grouped.assoc(:nh).last.map { |route| route["id"] }
+    assert_equal %w[t5], grouped.assoc(:nk).last.map { |route| route["id"] }
     assert_equal %w[t4], grouped.assoc(:trunk).last.map { |route| route["id"] }
+
+    sections = Geojson::BusCatalog.group_by_sections(greater)
+    assert_equal :regular, sections[0][0]
+    assert_equal [ 0, 300, 500, :trunk ], sections[0][1].map(&:first)
+    assert_equal :metro_bus, sections[1][0]
+    assert_equal :band, sections[1][1][0][0]
+    assert_equal %i[color_hong color_lan], sections[1][1].map { |kind, band, _| band }
+    assert_equal :specialty, sections[2][0]
+    assert_equal %i[nh nk], sections[2][1].map(&:first)
+  end
+
+  test "小公車、F、市民小巴 fold under one minibus section" do
+    routes = [
+      { "id" => "s", "city_id" => "NewTaipei", "ref" => "小12" },
+      { "id" => "fbus", "city_id" => "NewTaipei", "ref" => "F123" },
+      { "id" => "civic", "city_id" => "Taipei", "ref" => "市民小巴10" }
+    ]
+    sections = Geojson::BusCatalog.group_by_sections(routes)
+    minibus = sections.find { |section, _| section == :minibus }
+
+    assert minibus
+    assert_equal %i[s f_series civic_minibus], minibus[1].map(&:first)
+    assert_equal :minibus, Geojson::BusCatalog.band_section(:s)
+    assert_equal :minibus, Geojson::BusCatalog.band_section(:f_series)
+    assert_equal :minibus, Geojson::BusCatalog.band_section(:civic_minibus)
+  end
+
+  test "taipei and new taipei feeder bands share the metro_bus fold" do
+    routes = [
+      { "id" => "hong", "city_id" => "Taipei", "ref" => "紅32" },
+      { "id" => "huang", "city_id" => "NewTaipei", "ref" => "黃線" },
+      { "id" => "sanying", "city_id" => "NewTaipei", "ref" => "三鶯1線" },
+      { "id" => "ankeng", "city_id" => "NewTaipei", "ref" => "安坑1線" },
+      { "id" => "pilot", "city_id" => "Taipei", "ref" => "985萬大樹林先導公車" }
+    ]
+    sections = Geojson::BusCatalog.group_by_sections(routes)
+    metro_bus = sections.find { |section, _| section == :metro_bus }
+
+    assert metro_bus
+    kinds = metro_bus[1].map(&:first)
+    assert_equal %i[band band band band band], kinds
+    assert_equal %i[color_hong sanying color_huang k pilot], metro_bus[1].map { |_, band, _| band }
+    refute metro_bus[1].any? { |kind, *_| kind == :section }
   end
 
   test "city buses fold by hundreds; themed and non-numeric refs leave number bands" do
@@ -86,8 +129,8 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
       { "id" => "keelung_3014", "city_id" => "Keelung", "ref" => "3014" },
       { "id" => "keelung_r66", "city_id" => "Keelung", "ref" => "R66" },
       { "id" => "keelung_t99", "city_id" => "Keelung", "ref" => "T99" },
-      { "id" => "hong", "city_id" => "Taipei", "ref" => "紅32" },
-      { "id" => "neike", "city_id" => "Taipei", "ref" => "內科通勤專車10" },
+      { "id" => "r", "city_id" => "Taipei", "ref" => "紅32" },
+      { "id" => "nh", "city_id" => "Taipei", "ref" => "內科通勤專車10" },
       { "id" => "express", "city_id" => "Taipei", "ref" => "內科快線1" },
       { "id" => "sightseeing_red", "city_id" => "Taipei", "ref" => "臺北觀光巴士紅線" },
       { "id" => "sightseeing_blue", "city_id" => "Taipei", "ref" => "臺北觀光巴士藍線" },
@@ -96,9 +139,9 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
       { "id" => "named", "city_id" => "Taipei", "ref" => "藍線" },
       { "id" => "tour", "city_id" => "KinmenCounty", "ref" => "台灣好行北竿線" },
       { "id" => "jilin", "city_id" => "NewTaipei", "ref" => "吉林線" },
-      { "id" => "ankeng", "city_id" => "NewTaipei", "ref" => "安坑1線" },
+      { "id" => "k", "city_id" => "NewTaipei", "ref" => "安坑1線" },
       { "id" => "fbus", "city_id" => "NewTaipei", "ref" => "F123" },
-      { "id" => "xiao", "city_id" => "NewTaipei", "ref" => "小12" },
+      { "id" => "s", "city_id" => "NewTaipei", "ref" => "小12" },
       { "id" => "civic", "city_id" => "Taipei", "ref" => "市民小巴10" },
       { "id" => "od", "city_id" => "NewTaipei", "ref" => "三重-內科" },
       { "id" => "kh_t", "city_id" => "Kaohsiung", "ref" => "T201" }
@@ -141,23 +184,65 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
     assert_equal :named_line, Geojson::BusCatalog.browse_band("黃線", city_id: "Taoyuan")
     assert_equal :color_hong, Geojson::BusCatalog.browse_band("紅32", city_id: "Taipei")
     assert_equal :f_series, Geojson::BusCatalog.browse_band("F123")
-    assert_equal :ankeng, Geojson::BusCatalog.browse_band("安坑1線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("F652")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("F652延伸線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("幸福巴士F652延伸線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("吉林線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("直潭里線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("貢寮區學生專車")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("塗潭平日線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("塗潭假日線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("福連線")
+    assert_equal :f_series, Geojson::BusCatalog.browse_band("龍崗線")
+    assert_equal :k, Geojson::BusCatalog.browse_band("安坑1線")
+    assert_equal :sanying, Geojson::BusCatalog.browse_band("三鶯2線(原812)")
+    assert_equal :pilot, Geojson::BusCatalog.browse_band("985萬大樹林先導公車")
+    assert_equal :pilot, Geojson::BusCatalog.browse_band("629汐東捷運先導公車")
+    assert_equal :pilot, Geojson::BusCatalog.browse_band("藍海2線先導公車")
     assert_equal :taipei_tourist, Geojson::BusCatalog.browse_band("臺北觀光巴士紅線")
     assert_equal :taipei_tourist, Geojson::BusCatalog.browse_band("臺北觀光巴士藍線")
     assert_equal :taipei_tourist, Geojson::BusCatalog.browse_band("台北觀光巴士紅線")
     assert_equal "taipei-tourist", Geojson::BusCatalog.browse_band_dir("臺北觀光巴士紅線")
-    assert_equal :commuter, Geojson::BusCatalog.browse_band("雙園巴士")
+    assert_equal [ 100, :taipei_tourist ], Geojson::BusCatalog.browse_bands("115")
+    assert_equal [ 100, :taipei_tourist ], Geojson::BusCatalog.browse_bands("177瑞芳觀光公車")
+    assert_equal :taipei_tourist, Geojson::BusCatalog.browse_band("新九號停車場-九份老街")
+    assert_equal [ 100, :taipei_tourist ], Geojson::BusCatalog.browse_bands("花季專車124")
+    assert_equal :express, Geojson::BusCatalog.browse_band("景美-榮總(快)")
+    assert_equal [ :express ], Geojson::BusCatalog.browse_bands("景美-榮總(快)")
+    assert_equal [ 200, :express ], Geojson::BusCatalog.browse_bands("232快")
+    assert_equal [ 600, :express ], Geojson::BusCatalog.browse_bands("605快")
+    assert_equal :nh, Geojson::BusCatalog.browse_band("內科快線1")
+    assert_equal :nh, Geojson::BusCatalog.browse_band("雙園巴士")
     assert_equal :commuter, Geojson::BusCatalog.browse_band("通勤11")
-    assert_equal :named_line, Geojson::BusCatalog.browse_band("吉林線")
-    assert_equal :named_line, Geojson::BusCatalog.browse_band("三鶯2線(原812)")
+    assert_equal 600, Geojson::BusCatalog.browse_band("606通勤")
+    assert_equal 900, Geojson::BusCatalog.browse_band("907通勤")
+    assert_equal 600, Geojson::BusCatalog.browse_band("606")
+    assert_equal 900, Geojson::BusCatalog.browse_band("907")
+    assert_equal [ 600, :commuter ], Geojson::BusCatalog.browse_bands("606通勤")
+    assert_equal [ 900, :commuter ], Geojson::BusCatalog.browse_bands("907通勤")
+    assert_equal [ :commuter ], Geojson::BusCatalog.browse_bands("通勤11")
     assert_equal 900, Geojson::BusCatalog.browse_band("982直達")
     assert_equal 900, Geojson::BusCatalog.browse_band("982直達新埔線")
-    assert_equal :beishi, Geojson::BusCatalog.browse_band("北士科1")
-    assert_equal :huaien, Geojson::BusCatalog.browse_band("懷恩專車S31")
+    assert_equal :other, Geojson::BusCatalog.browse_band("北士科1")
+    assert_equal :other, Geojson::BusCatalog.browse_band("BS1")
+    assert_equal :other, Geojson::BusCatalog.browse_band("懷恩專車S31")
+    assert_equal :other, Geojson::BusCatalog.browse_band("兒樂1號線")
+    assert_equal :other, Geojson::BusCatalog.browse_band("貓空右線")
     assert_equal :leapfrog, Geojson::BusCatalog.browse_band("三重-內科")
     assert_equal :leapfrog, Geojson::BusCatalog.browse_band("汐止-台北101")
     assert_equal :leapfrog, Geojson::BusCatalog.browse_band("淡水-國道1號-南港車站")
-    assert_equal :leapfrog, Geojson::BusCatalog.browse_band("853跳蛙")
+    assert_equal :leapfrog, Geojson::BusCatalog.browse_band("湯泉-十四張-大坪林")
+    assert_equal :leapfrog, Geojson::BusCatalog.browse_band("湯泉-大坪林-湯泉")
+    assert_equal 800, Geojson::BusCatalog.browse_band("853跳蛙")
+    assert_equal [ 800, :leapfrog ], Geojson::BusCatalog.browse_bands("853跳蛙")
+    assert_equal [ 900, :leapfrog ], Geojson::BusCatalog.browse_bands("939跳蛙")
+    assert_equal [ 900, :leapfrog ], Geojson::BusCatalog.browse_bands("916跳蛙")
+    assert_equal [ 0, :new_taipei_trunk ], Geojson::BusCatalog.browse_bands("57", city_id: "NewTaipei")
+    assert_equal [ 600, :new_taipei_trunk ], Geojson::BusCatalog.browse_bands("624綠野香坡", city_id: "NewTaipei")
+    assert_equal [ :color_ju, :new_taipei_trunk ], Geojson::BusCatalog.browse_bands("橘5", city_id: "NewTaipei")
+    assert_equal [ 900, :new_taipei_trunk ], Geojson::BusCatalog.browse_bands("982直達", city_id: "NewTaipei")
+    refute Geojson::BusCatalog.new_taipei_trunk_route?("579", city_id: "NewTaipei")
+    assert_equal :regular, Geojson::BusCatalog.band_section(:new_taipei_trunk)
     assert_equal "leapfrog", Geojson::BusCatalog.browse_band_dir("三重-內科")
     assert_equal 700, Geojson::BusCatalog.browse_band("716(台灣好行-皇冠北海岸線)")
     assert_equal 500, Geojson::BusCatalog.browse_band("T517梅山-旗山醫院")
@@ -166,16 +251,27 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
     assert_equal 1000, Geojson::BusCatalog.browse_band("5014A")
     assert_equal "1000+", Geojson::BusCatalog.hundreds_band_label(1000)
     assert_equal "1000+", Geojson::BusCatalog.browse_band_dir("1717")
-    assert_equal "hong", Geojson::BusCatalog.browse_band_dir("紅32")
+    assert_equal "r", Geojson::BusCatalog.browse_band_dir("紅32")
     assert_equal "r-t", Geojson::BusCatalog.browse_band_dir("R66", city_id: "Keelung")
     assert_equal "trunk", Geojson::BusCatalog.browse_band_dir("忠孝幹線")
     assert_equal "0", Geojson::BusCatalog.browse_band_key(0)
     assert_equal "color_hong", Geojson::BusCatalog.browse_band_key(:color_hong)
     assert_equal 100, Geojson::BusCatalog.parse_browse_band_key("100")
     assert_equal :color_hong, Geojson::BusCatalog.parse_browse_band_key("color_hong")
-    assert_not_equal 0, Geojson::BusCatalog.browse_band("北士科1")
-    assert_not_equal 0, Geojson::BusCatalog.browse_band("懷恩專車S31")
-    assert_not_equal 0, Geojson::BusCatalog.browse_band("三鶯2線(原812)")
+    assert_equal :metro_bus, Geojson::BusCatalog.band_section(:color_hong)
+    assert_equal :metro_bus, Geojson::BusCatalog.band_section(:k)
+    assert_equal :metro_bus, Geojson::BusCatalog.band_section(:pilot)
+    assert_nil Geojson::BusCatalog.band_nested_section(:sanying)
+    assert_nil Geojson::BusCatalog.band_nested_section(:k)
+    assert_nil Geojson::BusCatalog.band_nested_section(:color_huang)
+    assert_nil Geojson::BusCatalog.band_nested_section(:color_hong)
+    assert_equal :specialty, Geojson::BusCatalog.band_section(:commuter)
+    assert_equal :regular, Geojson::BusCatalog.band_section(:trunk)
+    assert_equal "原266路", Geojson::BusCatalog.taipei_trunk_former_note("承德幹線")
+    assert_equal "原232副", Geojson::BusCatalog.taipei_trunk_former_note("忠孝幹線")
+    assert_equal "原綠16", Geojson::BusCatalog.taipei_trunk_former_note("東環幹線")
+    assert_equal "原紅32", Geojson::BusCatalog.taipei_trunk_former_note("民權幹線")
+    assert_nil Geojson::BusCatalog.taipei_trunk_former_note("紅32")
 
     grouped = Geojson::BusCatalog.group_by_hundreds(routes.select { |r| r["city_id"] == "Keelung" })
     assert_equal :keelung_tr, grouped.first.first
@@ -186,6 +282,10 @@ class GeojsonBusCatalogTest < ActiveSupport::TestCase
     Geojson::BusCatalog::SPECIAL_BAND_ORDER.each do |band|
       assert I18n.exists?("map.bus.bands.#{band}", locale: :"zh-TW"), "missing zh-TW band #{band}"
       assert I18n.exists?("map.bus.bands.#{band}", locale: :en), "missing en band #{band}"
+    end
+    Geojson::BusCatalog::BAND_SECTION_ORDER.each do |section|
+      assert I18n.exists?("map.bus.sections.#{section}", locale: :"zh-TW"), "missing zh-TW section #{section}"
+      assert I18n.exists?("map.bus.sections.#{section}", locale: :en), "missing en section #{section}"
     end
   end
 

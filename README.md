@@ -8,7 +8,7 @@
 
 ## 中文
 
-這是一份有公車、火車、捷運、高鐵以及其他交通工具的路線圖與時刻表查詢。上方可以切換**規劃路線**、**查詢線路**、**軌道運輸**、**公車**。
+這是一份有公車、火車、捷運、高鐵、渡輪、飛機以及其他交通工具的路線圖與時刻表查詢。上方可以切換**規劃路線**、**查詢線路**、**軌道運輸**、**公車**、**渡輪**、**飛機**。
 
 範圍涵蓋台灣本島、澎湖、金門、馬祖，打開就能用，不用登入。
 
@@ -21,15 +21,16 @@
 **規劃路線（`/plan`）**
 
 - 輸入出發地、目的地（地址、站名，或在地圖上點選），選出發時間後規劃轉乘
+- 涵蓋捷運、台鐵、高鐵、公車／客運、離島渡輪與國內飛機（華信、立榮、德安）
 - 可用目前位置，或在地圖上直接設起迄點
 
 **查詢線路（`/`）**
 
-- 搜尋路線、代碼或站名，勾選要顯示的捷運、台鐵、高鐵、糖鐵、渡輪與其他路線
+- 搜尋路線、代碼或站名，勾選要顯示的捷運、台鐵、高鐵、糖鐵、渡輪、飛機與其他路線
 - 依照時刻表推算列車現在跑到哪，有 TDX 金鑰的話會再疊上即時誤點
 - 點車站可以看接下來 60 分鐘的時刻表，點列車可以跟著它跑完全程（也有群車視角）
 - 跟隨列車跑完全程可以蒐集「完乘章」，累積公里數和搭過的路線
-- 附近列車、平交道、捷運營運異常公告
+- 捷運營運異常公告
 - 放空模式：什麼都不用按，就看著車在地圖上跑
 
 **公車（`/bus`）**
@@ -54,7 +55,7 @@
 | 畫面 | Phlex、[RubyUI](https://rubyui.com)、Tailwind CSS 4 |
 | 前端 | Hotwire（Turbo + Stimulus）、importmap |
 | 地圖 | [Leaflet](https://leafletjs.com/)，底圖用 NLSC、CARTO、衛星圖 |
-| 資料來源 | [TDX](https://tdx.transportdata.tw)、台鐵 ODS、OpenStreetMap、NLSC |
+| 資料來源 | [TDX](https://tdx.transportdata.tw)、台鐵 ODS、OpenStreetMap、NLSC、Flightradar24（國內線即時飛機）、OpenSky Network（國內線實際航跡）、MarineTraffic／航港局 AIS（渡輪） |
 | 測試 | Minitest、Capybara、Selenium |
 
 ### 在自己電腦上跑起來
@@ -89,8 +90,24 @@ bin/dev
 | `CARTO_API_KEY` | CARTO 底圖用。沒填的話圖磚上會有「API KEY REQUIRED」浮水印，可以去 [CARTO](https://carto.com/basemaps) 免費申請 |
 | `TDX_CLIENT_ID` / `TDX_CLIENT_SECRET` | 匯入高鐵、捷運時刻表，還有即時誤點、公車到站都要用。去 [TDX](https://tdx.transportdata.tw) 註冊就有 |
 | `TDX_ENABLED` | 設成 `0` 會暫停所有對外 TDX 呼叫（即時／通阻／匯入），憑證可留著。沒設則預設開啟 |
+| `TDX_TRAFFIC_ENABLED` | 設成 `1` 時，即使 `TDX_ENABLED=0`，全台路況圖層（快速道路、省道與有開放資料的縣市道路）仍會呼叫 TDX 的 `Road/Traffic`（每五分鐘最多幾次）。第一次要先 `bin/rails traffic:import`（約 50 次請求，匯入 `storage/road_traffic`） |
+| `FLIGHTRADAR24_ENABLED` | 設成 `0` 會暫停 Flightradar24 國內線即時飛機位置。沒設則預設開啟 |
+| `OPENSKY_ENABLED` | 設成 `0` 會暫停 OpenSky 國內線航跡查詢（`rails flight:learn_tracks` 用，網站本身不會呼叫）。沒設則預設開啟 |
+| `MARINETRAFFIC_ENABLED` | 設成 `0` 會暫停渡輪 AIS 即時船位。沒設則預設開啟 |
+| `MARINETRAFFIC_API_KEY` | 有金鑰時走 MarineTraffic 官方 API；沒填則用航港局台灣海域 AIS |
 | `SECRET_KEY_BASE` 或 `RAILS_MASTER_KEY` | 正式環境擇一設定，詳細寫在 `.env.example` |
 | `GOOGLE_MAPS_API_KEY` | Google 地圖底圖／街景。Cloud Console 要**啟用 Billing**，並開啟 Maps JavaScript API（街景也走這支）。沒開 billing 時圖上會出現灰色「For development purposes only」浮水印。這把 key 會出現在瀏覽器的腳本網址裡 |
+
+### 票價查詢
+
+`/fare` 分成捷運、臺鐵、高鐵、公車、渡輪、飛機，從下拉選單選起訖站就會顯示票價；原本「輸入地點算全程票價」改放在 `/fare/plan`。票價只讀資料，沒有資料的就標示「請至官方網站查詢」，不會估算。
+
+| 交通工具 | 票價來源 |
+| --- | --- |
+| 捷運、輕軌、高鐵 | TDX 的 ODFare，一次匯入成 `lib/transit/fare_data/*.json`：`TDX_ENABLED=1 bin/rails fares:import`（約三十次請求，票價調整時再跑一次） |
+| 臺鐵 | TDX 沒有整批資料，查哪一組起訖站才向 TDX 要一次，存在 `tmp/cache/fares/tra`（3 天內不重抓；TDX 連不上時退回舊資料）。`TDX_ENABLED=0` 時沒查過的起訖站會顯示暫時無法取得 |
+| 公車 | 資料庫裡的 TDX RouteFare。分段計費路線依上下車站跨幾段計價，站落在緩衝區時顯示範圍 |
+| 渡輪、飛機 | 沒有開放票價資料。手動維護 `lib/transit/fare_data/ferry.csv`、`flight.csv`（欄位寫在檔案開頭），沒填的航線顯示「請至官方網站查詢」 |
 
 ### 時刻表
 
@@ -155,7 +172,7 @@ bin/rails test:system   # 需要 headless Chrome
 
 ## English
 
-This is a route map and timetable lookup for buses, trains, metro, high speed rail, and a bunch of other transit in Taiwan. Use the top tabs to switch between **Plan a trip**, **Browse lines**, **Rail**, and **Bus**.
+This is a route map and timetable lookup for buses, trains, metro, high speed rail, ferry, flights, and a bunch of other transit in Taiwan. Use the top tabs to switch between **Plan a trip**, **Browse lines**, **Rail**, **Bus**, **Ferry**, and **Flights**.
 
 It covers Taiwan, Penghu, Kinmen, and Matsu. Just open it, no sign-in needed.
 
@@ -168,15 +185,16 @@ It covers Taiwan, Penghu, Kinmen, and Matsu. Just open it, no sign-in needed.
 **Plan a trip (`/plan`)**
 
 - Enter origin and destination (address, station name, or pick on the map), choose a departure time, and get a transfer plan
+- Covers metro, TRA, HSR, bus/coach, island ferries, and domestic flights (Mandarin, UNI Air, Daan)
 - Use your current location, or set the endpoints by clicking the map
 
 **Browse lines (`/`)**
 
-- Search by route, code, or stop name; toggle metro, TRA, HSR, sugar railway, ferry, and other lines on the map
+- Search by route, code, or stop name; toggle metro, TRA, HSR, sugar railway, ferry, flights, and other lines on the map
 - Trains move on the map based on the timetable, with live delays layered on top if you have a TDX key
 - Click a station for the next 60 minutes of departures, or click a train and follow it to the end of its run (there's a group view too)
 - Finish following a train and you get a "ride stamp". It keeps track of total distance and which lines you've ridden
-- Nearby trains, level crossings, and metro service alerts
+- Metro service alerts
 - Relax mode: don't click anything, just watch the trains go
 
 **Bus (`/bus`)**
@@ -201,7 +219,7 @@ Bus routes come from TDX. Some counties have incomplete data, and I keep notes o
 | Views | Phlex, [RubyUI](https://rubyui.com), Tailwind CSS 4 |
 | Frontend | Hotwire (Turbo + Stimulus), importmap |
 | Map | [Leaflet](https://leafletjs.com/) with NLSC, CARTO, and satellite tiles |
-| Data | [TDX](https://tdx.transportdata.tw), TRA ODS, OpenStreetMap, NLSC |
+| Data | [TDX](https://tdx.transportdata.tw), TRA ODS, OpenStreetMap, NLSC, Flightradar24 (live domestic aircraft), OpenSky Network (real flown tracks), MarineTraffic / MOT AIS (ferries) |
 | Tests | Minitest, Capybara, Selenium |
 
 ### Running it locally
@@ -236,6 +254,11 @@ You can leave all of these empty for local dev. You'll just be missing some feat
 | `CARTO_API_KEY` | CARTO basemap tiles. Without it you get an "API KEY REQUIRED" watermark. Free at [CARTO](https://carto.com/basemaps) |
 | `TDX_CLIENT_ID` / `TDX_CLIENT_SECRET` | Needed for HSR / metro timetables, live delays, and bus arrivals. Sign up at [TDX](https://tdx.transportdata.tw) |
 | `TDX_ENABLED` | Set to `0` to pause every outbound TDX call (live / alerts / imports) without deleting credentials. Defaults to on when unset |
+| `TDX_TRAFFIC_ENABLED` | Set to `1` to keep the nationwide traffic layer (expressways, provincial and county roads, city streets) calling TDX `Road/Traffic` (a few calls every three minutes) even when `TDX_ENABLED=0`. Run `bin/rails traffic:import` once first (about 50 requests, writes `storage/road_traffic`) |
+| `FLIGHTRADAR24_ENABLED` | Set to `0` to pause Flightradar24 live domestic aircraft. Defaults to on when unset |
+| `OPENSKY_ENABLED` | Set to `0` to pause OpenSky track lookups (used by `rails flight:learn_tracks`; the site itself never calls it). Defaults to on when unset |
+| `MARINETRAFFIC_ENABLED` | Set to `0` to pause live ferry AIS. Defaults to on when unset |
+| `MARINETRAFFIC_API_KEY` | When set, use MarineTraffic's official API; otherwise Taiwan MOT AIS |
 | `SECRET_KEY_BASE` or `RAILS_MASTER_KEY` | Set one of them in production. Details are in `.env.example` |
 | `GOOGLE_MAPS_API_KEY` | Google Maps basemap / Street View. Enable **billing** on the Cloud project and Maps JavaScript API (Street View uses it too). Without billing, tiles show a gray “For development purposes only” watermark. The key is visible in the browser script URL |
 
