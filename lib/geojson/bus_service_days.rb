@@ -236,7 +236,8 @@ module Geojson
       names = via.present? ? Geojson::BusImporter.split_names_for_main(via) : []
       return rows.reject { |row| names.include?(zh(row["SubRouteName"])) } if names.any?
 
-      if (pair_names = Geojson::BusImporter.path_pair_subroute_names(via))
+      parent = name.presence || ref
+      if (pair_names = Geojson::BusImporter.path_pair_subroute_names(via, parent: parent))
         return rows.select { |row| pair_names.include?(zh(row["SubRouteName"])) }
       end
 

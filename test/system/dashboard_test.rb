@@ -36,20 +36,27 @@ class DashboardTest < ApplicationSystemTestCase
     page.driver.browser.manage.window.resize_to(1400, 900)
   end
 
-  test "navigates to dedicated route page from dashboard" do
+  test "opens route stops from the dashboard sidebar" do
     visit root_path
 
     assert_no_selector ".is-booting", wait: 30
-    assert_selector "a[href='#{route_path('wenhu_line')}']", visible: :all, wait: 5
+    assert_selector ".route-search-item[data-route-id='wenhu_line']", visible: :all, wait: 5
     page.execute_script(<<~JS)
-      const link = document.querySelector("a[href='#{route_path('wenhu_line')}']")
-      if (!link) throw new Error("wenhu_line link missing")
-      link.scrollIntoView({ block: "center" })
-      link.click()
+      const item = document.querySelector(".route-search-item[data-route-id='wenhu_line']")
+      const button = item?.querySelector(".route-search-item__link")
+      if (!button) throw new Error("wenhu_line sidebar button missing")
+      button.scrollIntoView({ block: "center" })
+      button.click()
     JS
 
+    assert_selector ".route-stop-item", minimum: 5, wait: 15
+    assert_selector "[data-map-target='routeStopsPanel']", wait: 5
+  end
+
+  test "dedicated route page lists stops and returns to the map" do
+    visit route_path("wenhu_line")
+
     assert_selector "h1", text: "文湖線", wait: 15
-    assert_current_path route_path("wenhu_line")
     assert_selector ".route-stop-item", minimum: 5, wait: 10
     assert_selector ".time-scrubber", wait: 5
     assert_link "← 返回地圖", href: root_path
@@ -1385,7 +1392,8 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".route-stops-tabs__tab", text: "南側（管制區外）"
 
     north_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)
-    assert_includes north_names, "第一航廈（北側）"
+    assert north_names.any? { |name| name.include?("第一航廈（北側）") },
+           "expected north skytrain stop, got #{north_names.inspect}"
 
     find(".route-stops-tabs__tab", text: "南側（管制區外）").click
     south_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)

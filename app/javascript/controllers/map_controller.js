@@ -4239,7 +4239,7 @@ export default class extends Controller {
     nameEl.className = "route-stop-item__name"
     nameEl.textContent = this.stationDisplayName(station)
     if (station.platform) nameEl.append(this.buildPlatformBadge(station.platform))
-    if (station.note) nameEl.append(this.buildPlatformBadge(station.note))
+    if (station.note) nameEl.append(this.buildStopNoteBadge(station.note))
     const boardingRole = this.intercityBoardingRole(route, station)
     if (boardingRole) nameEl.append(this.buildBoardingRoleBadge(boardingRole))
     if (station.timed_skip) nameEl.append(this.buildTimedSkipBadge(station.timed_skip))
@@ -4306,6 +4306,13 @@ export default class extends Controller {
     const badge = document.createElement("span")
     badge.className = "bus-platform-badge"
     badge.textContent = platform
+    return badge
+  }
+
+  buildStopNoteBadge(note) {
+    const badge = document.createElement("span")
+    badge.className = "bus-platform-badge route-stop-item__note"
+    badge.textContent = note
     return badge
   }
 
@@ -9883,12 +9890,13 @@ export default class extends Controller {
 
     if (focusRouteId) {
       // Route detail: show every station name, parked beside the stroke.
+      // Do not clip to the current viewport — the route page fits the whole
+      // line and tests/readers expect a label for each listed stop.
       const focusRouteIds = new Set(this.routesToLoad(focusRouteId).map((route) => route?.id).filter(Boolean))
       focusRouteIds.add(focusRouteId)
 
       candidates = [ ...focusRouteIds ]
         .flatMap((routeId) => [ ...(this.stationLabelEntries?.get(routeId)?.values() || []) ])
-        .filter((entry) => bounds.contains(entry.latlng))
         .sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name, "zh-Hant"))
     } else {
       const zoom = this.map.getZoom() ?? 0

@@ -607,15 +607,23 @@ module Geojson
       end.presence
     end
 
-    def self.path_pair_subroute_names(via)
+    # Resolve outbound/inbound SubRouteNames for a PATH_PAIR via label.
+    # Pass +parent+ (TDX RouteName) when the label is reused across routes
+    # (e.g. 本線 on 101 / 三鶯2 / 仁愛幹線); without it, only unique labels resolve.
+    def self.path_pair_subroute_names(via, parent: nil)
       label = via.to_s
       return if label.blank?
 
-      PATH_PAIR_VARIANTS.each_value do |specs|
-        spec = specs.find { |row| row[:label].to_s == label }
+      if parent.present?
+        spec = Array(PATH_PAIR_VARIANTS[parent.to_s.strip]).find { |row| row[:label].to_s == label }
         return [ spec[:outbound], spec[:inbound] ] if spec
       end
-      nil
+
+      matches = PATH_PAIR_VARIANTS.each_value.filter_map do |specs|
+        spec = specs.find { |row| row[:label].to_s == label }
+        [ spec[:outbound], spec[:inbound] ] if spec
+      end.uniq
+      matches.first if matches.size == 1
     end
 
     def self.service_note_for(ref, route: nil)

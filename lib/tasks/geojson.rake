@@ -570,5 +570,4 @@ namespace :geojson do
 
     puts "Trimmed/joined shapes in #{updated} bus GeoJSON files"
   end
-
 end
