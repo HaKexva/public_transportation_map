@@ -155,12 +155,35 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".route-stop-item", minimum: 10, wait: 10
     assert_selector ".leaflet-container", wait: 5
 
-    stop_names = page.all(".route-stop-item__name", minimum: 10, wait: 10).map(&:text)
-    assert_selector ".station-name-label", minimum: stop_names.length, wait: 15
-
-    label_names = page.evaluate_script(<<~JS)
-      Array.from(document.querySelectorAll(".station-name-label")).map((el) => el.textContent.trim())
+    # Read names from the DOM text nodes — Capybara visible-text can look empty
+    # for CJK when the CI image lacks Chinese fonts (□ tofu), even though the
+    # characters are present in textContent.
+    stop_names = page.evaluate_script(<<~JS)
+      Array.from(document.querySelectorAll(".route-stop-item__name")).map((el) => {
+        const text = Array.from(el.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent.trim())
+          .join("")
+        return text || el.textContent.trim()
+      }).filter(Boolean)
     JS
+    assert stop_names.length >= 10, "expected stop names, got #{stop_names.inspect}"
+
+    assert_selector ".station-name-label", minimum: 1, wait: 15, visible: :all
+
+    label_names = []
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
+    loop do
+      label_names = page.evaluate_script(<<~JS)
+        Array.from(document.querySelectorAll(".station-name-label"))
+          .map((el) => el.textContent.trim())
+          .filter(Boolean)
+      JS
+      break if (stop_names - label_names).empty?
+      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+      sleep 0.2
+    end
 
     missing = stop_names - label_names
     assert_empty missing, "missing map labels: #{missing.inspect}"
