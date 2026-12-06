@@ -215,6 +215,9 @@ const STATION_LABEL_MIN_ZOOM = 14
 // Zoomed further out than this, station dots, transfer ovals and the
 // transfer connection lines are hidden: only the route lines remain.
 const STATION_MARKER_MIN_ZOOM = 11
+// Bus poles are dense; keep them off until street-level zoom (same band as
+// full station-name labels). Focused bus route pages still show every stop.
+const BUS_STOP_MARKER_MIN_ZOOM = 14
 const STATION_LABEL_PRIORITY_ZOOM = 12
 // Bidirectional same-name stops (opposite kerbs): labels sit on the outer
 // sides of the road so collision alone does not hide the twin — merge them
@@ -886,6 +889,11 @@ export default class extends Controller {
     stationPane.style.zIndex = 650
     stationPane.style.pointerEvents = "none"
     this.stationMarkerPane = "stationMarkers"
+
+    const busStopPane = this.map.createPane("busStopMarkers")
+    busStopPane.style.zIndex = 651
+    busStopPane.style.pointerEvents = "none"
+    this.busStopMarkerPane = "busStopMarkers"
     // Canvas-rendered stops sit in an inert pane, so their clicks would land on
     // the route-line canvas below; hit-test them before Leaflet sees the click.
     this.onStationCanvasClick = (event) => this.handleStationCanvasClick(event)
@@ -3000,6 +3008,8 @@ export default class extends Controller {
 
   syncRouteSelectionUI() {
     this.updateBusDepots()
+    // Focused bus route pages keep stop dots even when zoomed out.
+    this.syncStationMarkerVisibility()
     if (!this.hasLayerSearchItemTarget) return
 
     this.layerSearchItemTargets.forEach((item) => {
@@ -9787,14 +9797,19 @@ export default class extends Controller {
 
     if (outOfStation) return this.outOfStationMarkerAt(position, lineColor)
 
+    const markerPane = this.markerPaneForRoute(route)
     const jointColors = this.jointBusStopColors(route, color)
     if (jointColors) {
-      return this.jointBusStopMarkerAt(position, jointColors.map(paint))
+      return this.jointBusStopMarkerAt(position, jointColors.map(paint), markerPane)
     }
 
-    if (this.isTerminalStation(feature)) return this.terminalMarkerAt(position, lineColor)
+    if (this.isTerminalStation(feature)) return this.terminalMarkerAt(position, lineColor, markerPane)
 
-    return this.circleMarkerAt(position, lineColor)
+    return this.circleMarkerAt(position, lineColor, markerPane)
+  }
+
+  markerPaneForRoute(route) {
+    return route?.city_id ? this.busStopMarkerPane : this.stationMarkerPane
   }
 
   // Joint-operator bus: two brand colours on one stop, matching the dual line ink.
@@ -9903,9 +9918,14 @@ export default class extends Controller {
       if (zoom < STATION_LABEL_PRIORITY_ZOOM) return
 
       const minPriority = zoom >= STATION_LABEL_MIN_ZOOM ? 1 : 2
+      const busStopsVisible = zoom >= BUS_STOP_MARKER_MIN_ZOOM
       candidates = [ ...(this.stationLabelEntries?.values() || []) ]
         .flatMap((routeEntries) => [ ...routeEntries.values() ])
-        .filter((entry) => entry.priority >= minPriority && bounds.contains(entry.latlng))
+        .filter((entry) => {
+          if (entry.priority < minPriority || !bounds.contains(entry.latlng)) return false
+          if (!busStopsVisible && this.findRoute(entry.routeId)?.city_id) return false
+          return true
+        })
         .sort((a, b) => b.priority - a.priority || a.name.length - b.name.length)
     }
 
@@ -10119,7 +10139,7 @@ export default class extends Controller {
     })
   }
 
-  terminalMarkerAt(latlng, color) {
+  terminalMarkerAt(latlng, color, pane = this.stationMarkerPane) {
     const L = window.L
     const safeColor = color || "#666666"
     const size = Math.max(this.stationMarkerRadius() + 4, 10)
@@ -10132,7 +10152,7 @@ export default class extends Controller {
         iconSize: [ size, size ],
         iconAnchor: [ size / 2, size / 2 ]
       }),
-      pane: this.stationMarkerPane,
+      pane,
       zIndexOffset: 520
     })
   }
@@ -10166,12 +10186,12 @@ export default class extends Controller {
     })
   }
 
-  jointBusStopMarkerAt(latlng, colors) {
+  jointBusStopMarkerAt(latlng, colors, pane = this.busStopMarkerPane) {
     const L = window.L
 
     return L.marker(latlng, {
       icon: this.jointBusStopIcon(colors),
-      pane: this.stationMarkerPane,
+      pane,
       jointStop: true,
       interactive: true,
       keyboard: false
@@ -10369,29 +10389,45 @@ export default class extends Controller {
     return (this.map?.getZoom() ?? STATION_MARKER_MIN_ZOOM) >= STATION_MARKER_MIN_ZOOM
   }
 
+  busStopMarkersVisibleAtZoom() {
+    const focusId = this.routeLabelFocusId()
+    if (focusId && this.findRoute(focusId)?.city_id) return true
+
+    return (this.map?.getZoom() ?? 0) >= BUS_STOP_MARKER_MIN_ZOOM
+  }
+
   // Zoomed out, stations are noise: hide their markers and the transfer
-  // lines / ovals that sit between them.
+  // lines / ovals that sit between them. Bus poles use a higher zoom floor.
   syncStationMarkerVisibility() {
     if (!this.map) return
 
-    const visible = this.stationMarkersVisibleAtZoom()
-    if (this.stationMarkersShown === visible) return
+    const railVisible = this.stationMarkersVisibleAtZoom()
+    const busVisible = this.busStopMarkersVisibleAtZoom()
 
-    this.stationMarkersShown = visible
-    const pane = this.map.getPane(this.stationMarkerPane)
-    if (pane) pane.style.display = visible ? "" : "none"
-    ;[ this.outOfStationTransferGroup, this.crossSystemInStationTransferGroup, this.inStationTransferGroup ].forEach((group) => {
-      if (!group) return
-      if (visible && !this.map.hasLayer(group)) group.addTo(this.map)
-      else if (!visible && this.map.hasLayer(group)) this.map.removeLayer(group)
-    })
+    if (this.stationMarkersShown !== railVisible) {
+      this.stationMarkersShown = railVisible
+      const pane = this.map.getPane(this.stationMarkerPane)
+      if (pane) pane.style.display = railVisible ? "" : "none"
+      ;[ this.outOfStationTransferGroup, this.crossSystemInStationTransferGroup, this.inStationTransferGroup ].forEach((group) => {
+        if (!group) return
+        if (railVisible && !this.map.hasLayer(group)) group.addTo(this.map)
+        else if (!railVisible && this.map.hasLayer(group)) this.map.removeLayer(group)
+      })
+    }
+
+    if (this.busStopMarkersShown !== busVisible) {
+      this.busStopMarkersShown = busVisible
+      const busPane = this.map.getPane(this.busStopMarkerPane)
+      if (busPane) busPane.style.display = busVisible ? "" : "none"
+    }
   }
 
   handleStationCanvasClick(event) {
     const L = window.L
-    if (!this.stationMarkersVisibleAtZoom()) return
-    const renderer = this.map?._paneRenderers?.[this.stationMarkerPane]
-    if (!L || !(renderer instanceof L.Canvas)) return
+    const railVisible = this.stationMarkersVisibleAtZoom()
+    const busVisible = this.busStopMarkersVisibleAtZoom()
+    if (!railVisible && !busVisible) return
+    if (!L) return
     if (this.map.dragging?.moved?.()) return
     if (event.target?.closest?.(".leaflet-marker-icon, .leaflet-popup, .leaflet-control")) return
 
@@ -10399,10 +10435,22 @@ export default class extends Controller {
     if (this.vehicleCanvas?.entryAt?.(containerPoint)) return
 
     const layerPoint = this.map.containerPointToLayerPoint(containerPoint)
+    const panes = []
+    if (railVisible) panes.push(this.stationMarkerPane)
+    if (busVisible) panes.push(this.busStopMarkerPane)
+
     let hit = null
-    for (let order = renderer._drawFirst; order; order = order.next) {
-      const layer = order.layer
-      if (layer.options.interactive !== false && layer._containsPoint?.(layerPoint)) hit = layer
+    for (const paneName of panes) {
+      const renderer = this.map?._paneRenderers?.[paneName]
+      if (!(renderer instanceof L.Canvas)) continue
+      for (let order = renderer._drawFirst; order; order = order.next) {
+        const layer = order.layer
+        if (layer.options.interactive !== false && layer._containsPoint?.(layerPoint)) {
+          hit = layer
+          break
+        }
+      }
+      if (hit) break
     }
     if (!hit) return
 
@@ -10416,7 +10464,7 @@ export default class extends Controller {
     })
   }
 
-  circleMarkerAt(latlng, color) {
+  circleMarkerAt(latlng, color, pane = this.stationMarkerPane) {
     const L = window.L
 
     return L.circleMarker(latlng, {
@@ -10426,7 +10474,7 @@ export default class extends Controller {
       weight: 1.5,
       opacity: 1,
       fillOpacity: 0.95,
-      pane: this.stationMarkerPane
+      pane
     })
   }
 
