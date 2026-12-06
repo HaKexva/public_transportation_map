@@ -250,15 +250,15 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector "#layer-search", wait: 10
     assert_selector "#stop-search", visible: :all
 
-    search = find("#layer-search")
-    search.fill_in with: "基隆轉運站"
-    # Stimulus listens for input; some drivers only set the value property.
+    # Set the query in one shot — character-by-character fill_in hydrates bus
+    # buckets on every keystroke and can block the driver script channel in CI.
     page.execute_script(<<~JS)
       const input = document.getElementById("layer-search")
-      input?.dispatchEvent(new Event("input", { bubbles: true }))
+      input.value = "基隆轉運站"
+      input.dispatchEvent(new Event("input", { bubbles: true }))
     JS
 
-    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 15
+    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 20
     find(".stop-search__item", text: "基隆轉運站", match: :first).click
 
     assert_selector ".map-station-board-panel", text: "基隆轉運站", wait: 5
@@ -1527,14 +1527,16 @@ class DashboardTest < ApplicationSystemTestCase
 
     # Await each layer toggle so out-of-station passages rebuild after both ends exist.
     # Parallel change events race showLayer and can miss the final transfer update in CI.
-    def show_map_layers(*layer_ids)
-      result = page.evaluate_async_script(<<~JS, layer_ids)
+    # Fire-and-poll (not evaluate_async_script) so large GeoJSON loads cannot trip the
+    # Selenium script timeout and poison later tests in the same worker.
+    def show_map_layers(*layer_ids, timeout: 60)
+      page.execute_script(<<~JS, layer_ids)
+        window.__showMapLayers = { done: false, ok: false, error: null }
         const layerIds = arguments[0]
-        const done = arguments[1]
         const el = document.querySelector('[data-controller~="map"]')
         const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
         if (!controller) {
-          done({ ok: false, error: "map controller missing" })
+          window.__showMapLayers = { done: true, ok: false, error: "map controller missing" }
           return
         }
 
@@ -1549,11 +1551,24 @@ class DashboardTest < ApplicationSystemTestCase
               params: { layer: layerId }
             })
           }
-          done({ ok: true })
-        })().catch((error) => done({ ok: false, error: String(error) }))
+          window.__showMapLayers = { done: true, ok: true, error: null }
+        })().catch((error) => {
+          window.__showMapLayers = { done: true, ok: false, error: String(error) }
+        })
       JS
 
-      assert result.is_a?(Hash) && result["ok"], "failed to show layers #{layer_ids.inspect}: #{result.inspect}"
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+      status = nil
+      loop do
+        status = page.evaluate_script("window.__showMapLayers")
+        break if status.is_a?(Hash) && status["done"]
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+        sleep 0.2
+      end
+
+      assert status.is_a?(Hash) && status["ok"],
+             "failed to show layers #{layer_ids.inspect}: #{status.inspect}"
     end
 
     def wait_for_passage_spans(timeout: 15)

@@ -34,6 +34,13 @@ Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeCdpClearDataFix)
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   driven_by :selenium, using: :headless_chrome, screen_size: [ 1400, 900 ]
 
+  setup do
+    # Layer toggles can load large GeoJSON; keep scripts from timing out mid-await.
+    page.driver.browser.manage.timeouts.script = 120
+  rescue Selenium::WebDriver::Error::WebDriverError, Capybara::NotSupportedByDriverError
+    # Browser not ready yet on first setup before visit.
+  end
+
   # Every page load polls /api/alerts; keep system tests off the live TDX feed.
   setup do
     @original_metro_alert_feed = Transit::MetroAlertFeed.method(:call)
