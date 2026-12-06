@@ -9,7 +9,8 @@ class Transit::ItineraryCompilerTest < ActiveSupport::TestCase
       assert entry, slug
       stations = Geojson::FerryCatalog::FALLBACK_STATIONS_BY_SLUG[slug]
       Array(entry[:headways]).each do |band|
-        assert_equal stations.length - 1, band[:ride].length, slug
+        # Linear piers use N-1 hops; circular lake loops (e.g. 日月潭) close with N hops.
+        assert_includes [ stations.length - 1, stations.length ], band[:ride].length, slug
       end
       Array(entry[:trips]).each do |trip|
         assert_equal stations.length, trip[:times].length, slug

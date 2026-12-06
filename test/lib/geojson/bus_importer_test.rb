@@ -1496,7 +1496,8 @@ class GeojsonBusImporterTest < ActiveSupport::TestCase
     assert_equal "三鶯2線(原812)（延駛客家文化園區）", importer.send(:display_name, "三鶯2線(原812)", "延駛客家文化園區")
     assert_equal "三鶯2線(原812)", importer.send(:display_name_en, "三鶯2線(原812)", "本線")
     assert_equal "三鶯2線(原812) (extended to Hakka Museum)", importer.send(:display_name_en, "三鶯2線(原812)", "延駛客家文化園區")
-    assert_equal %w[三鶯2線三峽-捷運橫溪站 三鶯2線三峽-捷運橫溪站], Geojson::BusImporter.path_pair_subroute_names("本線")
+    assert_equal %w[三鶯2線三峽-捷運橫溪站 三鶯2線三峽-捷運橫溪站],
+      Geojson::BusImporter.path_pair_subroute_names("本線", parent: "三鶯2線(原812)")
     assert_equal %w[三鶯2線客家文化園區正門-捷運橫溪站 三鶯2線客家文化園區正門-捷運橫溪站],
       Geojson::BusImporter.path_pair_subroute_names("延駛客家文化園區")
   end

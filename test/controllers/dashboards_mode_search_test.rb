@@ -77,12 +77,13 @@ class DashboardsModeSearchTest < ActionDispatch::IntegrationTest
     get plan_map_path
 
     assert_response :success
-    assert_select "[data-map-target='itineraryViaList']"
+    assert_select "[data-map-target='itineraryStops']"
     assert_select "button[data-map-target='itineraryViaAdd'][data-action='click->map#addItineraryVia']"
+    assert_select "template[data-map-target='itineraryViaTemplate']"
     assert_select "ol[data-map-target='itineraryTrip']"
-    assert_includes response.body, 'data-role="via-stay"'
-    assert_includes response.body, 'data-role="via-place"'
-    assert_match(/click-(>|&gt;)map#pickItineraryVia/, response.body)
+    assert_includes response.body, 'data-role="stop-stay"'
+    assert_includes response.body, 'data-role="stop-place"'
+    assert_match(/click-(>|&gt;)map#pickItineraryStop/, response.body)
   end
 
   test "the sidebar has a freeway traffic toggle" do

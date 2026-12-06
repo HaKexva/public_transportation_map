@@ -2519,6 +2519,10 @@ module Views
         when "destination" then t("map.itinerary.destination_placeholder")
         else t("map.itinerary.via_placeholder")
         end
+        input_id = case kind
+        when "origin" then "itinerary-origin"
+        when "destination" then "itinerary-destination"
+        end
 
         div(
           class: "itinerary-stop",
@@ -2540,10 +2544,12 @@ module Views
           end
           div(class: "itinerary-stop__main") do
             div(class: "itinerary-stop__heading") do
-              label(
+              label_attrs = {
                 class: "itinerary-planner__label",
                 data: { role: "stop-label", format: t("map.itinerary.via_label", n: "%{n}") }
-              ) { label_text }
+              }
+              label_attrs[:for] = input_id if input_id
+              label(**label_attrs) { label_text }
               label(class: "itinerary-stop__stay", data: { role: "stop-stay-wrap" }, hidden: kind != "via") do
                 span { t("map.itinerary.via_stay") }
                 input(
@@ -2557,7 +2563,7 @@ module Views
             end
             div(class: "itinerary-stop__fields") do
               div(class: "itinerary-stop__input relative") do
-                input(
+                input_attrs = {
                   type: "text",
                   autocomplete: "off",
                   placeholder: placeholder,
@@ -2566,7 +2572,9 @@ module Views
                     role: "stop-place",
                     action: "input->map#suggestItineraryPlace focus->map#suggestItineraryPlace keydown.down->map#focusItinerarySuggest"
                   }
-                )
+                }
+                input_attrs[:id] = input_id if input_id
+                input(**input_attrs)
                 ul(class: "itinerary-suggest hidden", data: { role: "stop-suggest" })
               end
               button(

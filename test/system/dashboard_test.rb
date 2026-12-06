@@ -36,20 +36,27 @@ class DashboardTest < ApplicationSystemTestCase
     page.driver.browser.manage.window.resize_to(1400, 900)
   end
 
-  test "navigates to dedicated route page from dashboard" do
+  test "opens route stops from the dashboard sidebar" do
     visit root_path
 
     assert_no_selector ".is-booting", wait: 30
-    assert_selector "a[href='#{route_path('wenhu_line')}']", visible: :all, wait: 5
+    assert_selector ".route-search-item[data-route-id='wenhu_line']", visible: :all, wait: 5
     page.execute_script(<<~JS)
-      const link = document.querySelector("a[href='#{route_path('wenhu_line')}']")
-      if (!link) throw new Error("wenhu_line link missing")
-      link.scrollIntoView({ block: "center" })
-      link.click()
+      const item = document.querySelector(".route-search-item[data-route-id='wenhu_line']")
+      const button = item?.querySelector(".route-search-item__link")
+      if (!button) throw new Error("wenhu_line sidebar button missing")
+      button.scrollIntoView({ block: "center" })
+      button.click()
     JS
 
+    assert_selector ".route-stop-item", minimum: 5, wait: 15
+    assert_selector "[data-map-target='routeStopsPanel']", wait: 5
+  end
+
+  test "dedicated route page lists stops and returns to the map" do
+    visit route_path("wenhu_line")
+
     assert_selector "h1", text: "文湖線", wait: 15
-    assert_current_path route_path("wenhu_line")
     assert_selector ".route-stop-item", minimum: 5, wait: 10
     assert_selector ".time-scrubber", wait: 5
     assert_link "← 返回地圖", href: root_path
@@ -148,12 +155,35 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".route-stop-item", minimum: 10, wait: 10
     assert_selector ".leaflet-container", wait: 5
 
-    stop_names = page.all(".route-stop-item__name", minimum: 10, wait: 10).map(&:text)
-    assert_selector ".station-name-label", minimum: stop_names.length, wait: 15
-
-    label_names = page.evaluate_script(<<~JS)
-      Array.from(document.querySelectorAll(".station-name-label")).map((el) => el.textContent.trim())
+    # Read names from the DOM text nodes — Capybara visible-text can look empty
+    # for CJK when the CI image lacks Chinese fonts (□ tofu), even though the
+    # characters are present in textContent.
+    stop_names = page.evaluate_script(<<~JS)
+      Array.from(document.querySelectorAll(".route-stop-item__name")).map((el) => {
+        const text = Array.from(el.childNodes)
+          .filter((node) => node.nodeType === Node.TEXT_NODE)
+          .map((node) => node.textContent.trim())
+          .join("")
+        return text || el.textContent.trim()
+      }).filter(Boolean)
     JS
+    assert stop_names.length >= 10, "expected stop names, got #{stop_names.inspect}"
+
+    assert_selector ".station-name-label", minimum: 1, wait: 15, visible: :all
+
+    label_names = []
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + Capybara.default_max_wait_time
+    loop do
+      label_names = page.evaluate_script(<<~JS)
+        Array.from(document.querySelectorAll(".station-name-label"))
+          .map((el) => el.textContent.trim())
+          .filter(Boolean)
+      JS
+      break if (stop_names - label_names).empty?
+      break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+
+      sleep 0.2
+    end
 
     missing = stop_names - label_names
     assert_empty missing, "missing map labels: #{missing.inspect}"
@@ -216,11 +246,19 @@ class DashboardTest < ApplicationSystemTestCase
     visit bus_map_path
 
     assert_no_selector ".is-booting", wait: 30
+    assert_selector ".map-transport-mode__chip--active", text: "公車", wait: 10
     assert_selector "#layer-search", wait: 10
+    assert_selector "#stop-search", visible: :all
 
-    fill_in "layer-search", with: "基隆轉運站"
+    # Set the query in one shot — character-by-character fill_in hydrates bus
+    # buckets on every keystroke and can block the driver script channel in CI.
+    page.execute_script(<<~JS)
+      const input = document.getElementById("layer-search")
+      input.value = "基隆轉運站"
+      input.dispatchEvent(new Event("input", { bubbles: true }))
+    JS
 
-    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 10
+    assert_selector ".stop-search__item", text: "基隆轉運站", wait: 20
     find(".stop-search__item", text: "基隆轉運站", match: :first).click
 
     assert_selector ".map-station-board-panel", text: "基隆轉運站", wait: 5
@@ -1069,38 +1107,26 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector ".leaflet-tile-pane", wait: 10
     end
 
-    page.execute_script(<<~JS)
-      const show = (id) => {
-        const checkbox = document.getElementById(`layer-${id}`)
-        checkbox.checked = true
-        checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      show("taiwan_hsr")
-      show("green_line")
-    JS
+    show_map_layers("taiwan_hsr", "green_line")
 
-    assert_selector ".leaflet-overlay-pane path.leaflet-interactive", wait: 20, minimum: 2
-    assert_selector ".out-of-station-transfer-line--passage", wait: 15, minimum: 1, visible: :all
+    taichung_span = ->(span) { span["minLat"].between?(24.0, 24.4) && span["maxLat"] < 24.5 }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&taichung_span) }
+    assert spans.any?(&taichung_span), "expected an HSR–綠線 passage at 高鐵台中, got #{spans.inspect}"
   end
 
   test "shows cross-system transfer marker at zuoying when hsr and kaohsiung red line are visible" do
     visit root_path
+    assert_no_selector ".is-booting", wait: 30
 
     within "#taiwan-region-map" do
       assert_selector ".leaflet-tile-pane", wait: 10
     end
 
-    page.execute_script(<<~JS)
-      const show = (id) => {
-        const checkbox = document.getElementById(`layer-${id}`)
-        checkbox.checked = true
-        checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      show("taiwan_hsr")
-      show("red_line")
-    JS
+    show_map_layers("taiwan_hsr", "red_line")
 
-    assert_selector ".out-of-station-transfer-line--passage", wait: 15, minimum: 1, visible: :all
+    zuoying_span = ->(span) { span["minLat"].between?(22.5, 22.85) && span["maxLat"] < 23.2 }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&zuoying_span) }
+    assert spans.any?(&zuoying_span), "expected a Zuoying-local HSR–紅線 passage, got #{spans.inspect}"
     assert_selector ".leaflet-stationMarkers-pane .leaflet-interactive", wait: 15, minimum: 1, visible: :all
   end
 
@@ -1112,29 +1138,15 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector ".leaflet-tile-pane", wait: 10
     end
 
-    page.execute_script(<<~JS)
-      const show = (id) => {
-        const checkbox = document.getElementById(`layer-${id}`)
-        checkbox.checked = true
-        checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      show("taiwan_hsr")
-      show("tamsui_xinyi")
-    JS
-
-    assert_selector ".leaflet-overlay-pane path.leaflet-interactive", wait: 20, minimum: 2
+    show_map_layers("taiwan_hsr", "tamsui_xinyi")
 
     spans = out_of_station_passage_spans
     refute island_spanning_passage?(spans), "Taipei R16 士林 must not pair with HSR 左營, got #{spans.inspect}"
 
-    page.execute_script(<<~JS)
-      const checkbox = document.getElementById("layer-red_line")
-      checkbox.checked = true
-      checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-    JS
+    show_map_layers("red_line")
 
     zuoying_span = ->(span) { span["minLat"].between?(22.5, 22.85) && span["maxLat"] < 23.2 }
-    spans = wait_for_passage_spans { |current| current.any?(&zuoying_span) }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&zuoying_span) }
     zuoying = spans.find(&zuoying_span)
     assert zuoying, "expected a Zuoying-local HSR–紅線 passage, got #{spans.inspect}"
     refute island_spanning_passage?(spans), "Kaohsiung 紅線 R16 must not snap to 士林, got #{spans.inspect}"
@@ -1148,18 +1160,11 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector ".leaflet-tile-pane", wait: 10
     end
 
-    page.execute_script(<<~JS)
-      const show = (id) => {
-        const checkbox = document.getElementById(`layer-${id}`)
-        checkbox.checked = true
-        checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      show("taiwan_hsr")
-      show("shalun_line")
-    JS
+    show_map_layers("taiwan_hsr", "shalun_line")
 
-    assert_selector ".leaflet-overlay-pane path.leaflet-interactive", wait: 20, minimum: 2
-    assert_selector ".out-of-station-transfer-line--passage", wait: 15, minimum: 1, visible: :all
+    tainan_span = ->(span) { span["minLat"].between?(22.8, 23.2) && span["maxLat"] < 23.4 }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&tainan_span) }
+    assert spans.any?(&tainan_span), "expected an HSR–沙崙 passage at 台南, got #{spans.inspect}"
     assert_no_selector ".leaflet-overlay-pane .transfer-station-marker", wait: 5
   end
 
@@ -1192,18 +1197,12 @@ class DashboardTest < ApplicationSystemTestCase
       assert_selector ".leaflet-tile-pane", wait: 10
     end
 
-    page.execute_script(<<~JS)
-      const show = (id) => {
-        const checkbox = document.getElementById(`layer-${id}`)
-        checkbox.checked = true
-        checkbox.dispatchEvent(new Event("change", { bubbles: true }))
-      }
-      show("western_trunk_south")
-      show("red_line")
-    JS
+    # Catalog lists 高雄 on pingtung_line; western_trunk_south is the sibling TRA layer.
+    show_map_layers("western_trunk_south", "red_line")
 
-    assert_selector ".leaflet-overlay-pane path.leaflet-interactive", wait: 20, minimum: 2
-    assert_selector ".out-of-station-transfer-line--passage", wait: 15, minimum: 1, visible: :all
+    kaohsiung_span = ->(span) { span["minLat"].between?(22.5, 22.85) && span["maxLat"] < 23.2 }
+    spans = wait_for_passage_spans(timeout: 20) { |current| current.any?(&kaohsiung_span) }
+    assert spans.any?(&kaohsiung_span), "expected a Kaohsiung TRA–紅線 passage, got #{spans.inspect}"
     assert_selector ".leaflet-stationMarkers-pane .leaflet-interactive", wait: 15, minimum: 1, visible: :all
   end
 
@@ -1385,7 +1384,8 @@ class DashboardTest < ApplicationSystemTestCase
     assert_selector ".route-stops-tabs__tab", text: "南側（管制區外）"
 
     north_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)
-    assert_includes north_names, "第一航廈（北側）"
+    assert north_names.any? { |name| name.include?("第一航廈（北側）") },
+           "expected north skytrain stop, got #{north_names.inspect}"
 
     find(".route-stops-tabs__tab", text: "南側（管制區外）").click
     south_names = page.all(".route-stop-item:not([hidden]) .route-stop-item__name", minimum: 2).map(&:text)
@@ -1525,6 +1525,52 @@ class DashboardTest < ApplicationSystemTestCase
 
   private
 
+    # Await each layer toggle so out-of-station passages rebuild after both ends exist.
+    # Parallel change events race showLayer and can miss the final transfer update in CI.
+    # Fire-and-poll (not evaluate_async_script) so large GeoJSON loads cannot trip the
+    # Selenium script timeout and poison later tests in the same worker.
+    def show_map_layers(*layer_ids, timeout: 60)
+      page.execute_script(<<~JS, layer_ids)
+        window.__showMapLayers = { done: false, ok: false, error: null }
+        const layerIds = arguments[0]
+        const el = document.querySelector('[data-controller~="map"]')
+        const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
+        if (!controller) {
+          window.__showMapLayers = { done: true, ok: false, error: "map controller missing" }
+          return
+        }
+
+        ;(async () => {
+          for (const layerId of layerIds) {
+            const checkbox = document.getElementById(`layer-${layerId}`)
+            if (!checkbox) throw new Error(`missing checkbox for ${layerId}`)
+            checkbox.checked = true
+            await controller.toggleLayer({
+              preventDefault() {},
+              currentTarget: checkbox,
+              params: { layer: layerId }
+            })
+          }
+          window.__showMapLayers = { done: true, ok: true, error: null }
+        })().catch((error) => {
+          window.__showMapLayers = { done: true, ok: false, error: String(error) }
+        })
+      JS
+
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+      status = nil
+      loop do
+        status = page.evaluate_script("window.__showMapLayers")
+        break if status.is_a?(Hash) && status["done"]
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+        sleep 0.2
+      end
+
+      assert status.is_a?(Hash) && status["ok"],
+             "failed to show layers #{layer_ids.inspect}: #{status.inspect}"
+    end
+
     def wait_for_passage_spans(timeout: 15)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
       loop do
@@ -1540,26 +1586,30 @@ class DashboardTest < ApplicationSystemTestCase
         (() => {
           const el = document.querySelector('[data-controller~="map"]')
           const controller = window.Stimulus.getControllerForElementAndIdentifier(el, "map")
-          const group = controller?.outOfStationTransferGroup
-          if (!group) return []
+          const groups = [
+            controller?.outOfStationTransferGroup,
+            controller?.crossSystemInStationTransferGroup
+          ].filter(Boolean)
 
           const spans = []
-          group.eachLayer((layer) => {
-            const className = layer.options?.className || ""
-            if (!className.includes("out-of-station-transfer-line--passage")) return
+          groups.forEach((group) => {
+            group.eachLayer((layer) => {
+              const className = layer.options?.className || ""
+              if (!className.includes("out-of-station-transfer-line--passage")) return
 
-            const points = (layer.getLatLngs?.() || [])
-              .flat(Infinity)
-              .filter((point) => point && typeof point.lat === "number")
-            if (points.length < 2) return
+              const points = (layer.getLatLngs?.() || [])
+                .flat(Infinity)
+                .filter((point) => point && typeof point.lat === "number")
+              if (points.length < 2) return
 
-            const lats = points.map((point) => point.lat)
-            const lngs = points.map((point) => point.lng)
-            spans.push({
-              minLat: Math.min(...lats),
-              maxLat: Math.max(...lats),
-              minLng: Math.min(...lngs),
-              maxLng: Math.max(...lngs)
+              const lats = points.map((point) => point.lat)
+              const lngs = points.map((point) => point.lng)
+              spans.push({
+                minLat: Math.min(...lats),
+                maxLat: Math.max(...lats),
+                minLng: Math.min(...lngs),
+                maxLng: Math.max(...lngs)
+              })
             })
           })
           return spans

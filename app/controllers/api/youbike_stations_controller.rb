@@ -72,9 +72,9 @@ module Api
         name = station[:name].to_s.downcase
         name_en = station[:name_en].to_s.downcase
         score = if name == needle then 0
-          elsif name.start_with?(needle) then 1
-          elsif name_en.start_with?(needle) then 2
-          else 3
+        elsif name.start_with?(needle) then 1
+        elsif name_en.start_with?(needle) then 2
+        else 3
         end
         [ score, station[:name].to_s ]
       end

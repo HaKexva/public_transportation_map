@@ -1836,9 +1836,9 @@ module Geojson
       "tamsui_left_bank_ferry" =>
         "Redrawn mid-channel geometry for 淡水－八里左岸 (OSM ways 722558479/722558480 cut inland; fisherman approach from way 722558475).",
       "kw2_cijin_ferry" =>
-        "棧貳庫－旗津 only; trimmed OSM way 598234481 to drop the 鼓山 leg.",
+        "棧貳庫－旗津 only; trimmed OSM ways 598234481 to drop the 鼓山 leg.",
       "sun_moon_lake_ferry" =>
-        "日月潭環湖 水社→玄光→伊達邵→水社 (OSM lake ways stitched as a triangle, not a crossing X; 朝霧 omitted)."
+        "日月潭環湖 水社→玄光→伊達邵→水社 (OSM lake ways 688233950, 528958443, 688233951 stitched as a triangle, not a crossing X; 朝霧 omitted)."
     }.freeze
 
     def ferry_fallback_track_coordinates
